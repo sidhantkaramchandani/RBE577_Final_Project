@@ -4,4 +4,3 @@ lazrs==0.9.0
 numpy==1.26.4
 torch==2.15.0
 matplotlib==3.8.2
-gsplat==1.5.3

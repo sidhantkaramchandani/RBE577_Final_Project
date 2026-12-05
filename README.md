@@ -1,8 +1,8 @@
 # LAZ to 2DGS height map
 
-The starter script crops a Hawaii point cloud and renders a top-down elevation
-map with `gsplat`. Its current crop is 100 m square; the project target is
-500 m square.
+The script streams a Hawaii point cloud, crops a 500 m square ROI, and renders
+a top-down elevation map using ordinary PyTorch operations. No CUDA extension
+or `gsplat` dependency is needed.
 
 ## Input data
 
@@ -23,11 +23,39 @@ python -m pip install -r requirements.txt
 The requirements include `lazrs` for LAZ decompression. Python's version is
 recorded as a comment; Python must be installed separately.
 
-## GPU support
+## Running
 
-Device selection prefers CUDA, then Apple Metal through PyTorch's `mps`
-device, then CPU. However, `gsplat.rasterization_2dgs` requires CUDA kernels:
-selecting MPS does not port those kernels to Metal. The script fails early
-on MPS or CPU rather than loading the large cloud for an unsupported render.
-Rendering on a Mac requires a separate Metal/MPS-compatible rasterizer;
-this starter does not yet implement one.
+```sh
+python laz_to_2dgs_heightmap.py
+python -m unittest discover -s tests
+```
+
+Device selection prefers Apple Metal/MPS, then CUDA, then CPU. To explicitly
+render on CPU, pass `device="cpu"` to `render_height_map`.
+
+Input XY coordinates must be projected in metres, and Z must be elevation in
+metres. The supplied cloud uses EPSG:32605 (UTM zone 5N). The ROI is centered
+on the header's XY bounding box, not the mean point position as in the original
+starter. Only cropped points are retained in memory. Adjust `CROP_SIZE`,
+`IMG_RES`, and `DISK_RADIUS` at the top of the script.
+
+## Renderer
+
+The rendering math follows the authors'
+[PyTorch reference notebook](https://colab.research.google.com/drive/1qoclD7HJ3-o0O1R8cvV3PxLhoDCMsH8W?usp=sharing)
+for [2D Gaussian Splatting](https://github.com/hbb1/2d-gaussian-splatting)
+(Huang et al., SIGGRAPH 2024, DOI: 10.1145/3641519.3657428).
+
+This implementation specializes their ray-surface intersections to horizontal,
+isotropic disks and an exactly orthographic, top-down camera. This removes
+quaternions, camera matrices, RGB channels, and depth-to-elevation conversion.
+It retains the low-pass footprint filter, front-to-back alpha compositing,
+and coverage-normalized elevation. It uses a three-sigma cutoff rather than
+the notebook's one-sigma visualization cutoff.
+
+Tiles and depth-sorted point batches bound intermediate tensor memory.
+Transparency carries across batches, so batching preserves occlusion.
+Uncovered pixels are NaN; image rows run from north to south.
+This is a fixed-surfel height-map renderer, not the complete trained 2DGS
+pipeline or a bit-for-bit replacement for `gsplat`. Alpha compositing favors
+upper surfaces, including vegetation, rather than identifying bare terrain.
