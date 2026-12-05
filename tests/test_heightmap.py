@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import laspy
 import numpy as np
@@ -15,12 +16,43 @@ class HeightMapTests(unittest.TestCase):
             path = Path(directory) / "points.laz"
             las = laspy.LasData(laspy.LasHeader(point_format=3, version="1.2"))
             las.x = np.array([950, 1000, 1250, 1500, 1550])
-            las.y = np.full(5, 2000)
+            las.y = np.array([1750, 2000, 2000, 2000, 2250])
             las.z = np.arange(5)
             las.write(path)
-            points, center = load_crop(path, crop_size=500, chunk_size=2)
+            with patch("laz_to_2dgs_heightmap.np.random.default_rng") as rng:
+                rng.return_value.uniform.return_value = np.array([1250, 2000])
+                points, center = load_crop(path, crop_size=500, chunk_size=2)
         np.testing.assert_array_equal(center, [1250, 2000])
         np.testing.assert_array_equal(points, [[-250, 0, 1], [0, 0, 2], [250, 0, 3]])
+
+    def test_random_crop_is_bounded_reproducible_and_independent_of_chunks(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "points.laz"
+            las = laspy.LasData(laspy.LasHeader(point_format=3, version="1.2"))
+            x, y = np.meshgrid(np.arange(0, 1001, 100), np.arange(0, 1001, 100))
+            las.x, las.y, las.z = x.flatten(), y.flatten(), np.zeros(x.size)
+            las.write(path)
+            points, center = load_crop(path, chunk_size=7, seed=42)
+            repeated, repeated_center = load_crop(path, chunk_size=100, seed=42)
+            _, other_center = load_crop(path, seed=43)
+            with self.assertRaisesRegex(ValueError, "does not fit"):
+                load_crop(path, crop_size=1001)
+        np.testing.assert_array_equal(points, repeated)
+        np.testing.assert_array_equal(center, repeated_center)
+        self.assertFalse(np.array_equal(center, other_center))
+        self.assertFalse(np.array_equal(center, [500, 500]))
+        self.assertTrue(np.all(center - 250 >= 0))
+        self.assertTrue(np.all(center + 250 <= 1000))
+        self.assertTrue(np.all(np.abs(points[:, :2]) <= 250))
+
+    def test_empty_random_roi_fails_explicitly(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "points.laz"
+            las = laspy.LasData(laspy.LasHeader(point_format=3, version="1.2"))
+            las.x, las.y, las.z = [0, 1000], [0, 1000], [0, 0]
+            las.write(path)
+            with self.assertRaisesRegex(ValueError, "contains no points"):
+                load_crop(path, seed=42)
 
     def test_plane_has_correct_elevation_and_masks_background(self):
         height, coverage = render_height_map(

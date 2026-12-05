@@ -11,21 +11,38 @@ IMG_RES = 512
 DISK_RADIUS = 0.5  # Gaussian standard deviation in metres.
 
 
-def load_crop(path, crop_size=CROP_SIZE, chunk_size=1_000_000):
+def load_crop(path, crop_size=CROP_SIZE, chunk_size=1_000_000, seed=None):
     if crop_size <= 0 or chunk_size <= 0:
         raise ValueError("Crop size and chunk size must be positive.")
     crops = []
+
     with laspy.open(path) as reader:
-        center = (reader.header.mins[:2] + reader.header.maxs[:2]) / 2
+        # For a valid crop center, the crop must fit within the XY bounds of the point cloud.
+        # For example, if the crop size is 500 m, the center must be at least 250 m away from the XY min and max.
+        min_x, min_y = reader.header.mins[:2]
+        max_x, max_y = reader.header.maxs[:2]
+        lower_bounds = np.array([min_x, min_y]) + crop_size / 2
+        upper_bounds = np.array([max_x, max_y]) - crop_size / 2
+        if np.any(lower_bounds > upper_bounds):
+            raise ValueError("The crop does not fit inside the cloud's XY bounds.")
+
+        # The random center we will use for our ROI, in real-world coordinates.
+        center = np.random.default_rng(seed).uniform(lower_bounds, upper_bounds)
+
         for chunk in reader.chunk_iterator(chunk_size):
+            # How far the current chunk's points are from the crop center in XY.
+            # For example, if crop center = (1000, 1000), a point at (1001, 1002) would have x = 1, y = 2.
             x = np.asarray(chunk.x) - center[0]
             y = np.asarray(chunk.y) - center[1]
+
+            # Only include points that are within half the crop size from our center in both X and Y.
             mask = (np.abs(x) <= crop_size / 2) & (np.abs(y) <= crop_size / 2)
             if mask.any():
-                crops.append(np.column_stack((x[mask], y[mask], chunk.z[mask])))
+                crops.append(np.column_stack((x[mask], y[mask], chunk.z[mask])))  # Note: Z remains in real-world coordinates.
+
     if not crops:
-        raise ValueError("The selected ROI contains no points.")
-    return np.concatenate(crops).astype(np.float32), center
+        raise ValueError(f"The random ROI centered at {center} contains no points.")
+    return np.concatenate(crops), center
 
 
 @torch.no_grad()
@@ -112,7 +129,7 @@ def main():
     )
     print(f"Using device: {device}")
 
-    print(f"Loading a {CROP_SIZE:g} m square ROI from {LAZ_PATH.name}...")
+    print(f"Loading a random {CROP_SIZE:g} m square ROI from {LAZ_PATH.name}...")
     points, center = load_crop(LAZ_PATH)
     print(f"ROI center: {center}; points after crop: {len(points):,}")
 

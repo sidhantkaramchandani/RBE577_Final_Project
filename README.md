@@ -34,10 +34,20 @@ Device selection prefers Apple Metal/MPS, then CUDA, then CPU. To explicitly
 render on CPU, pass `device="cpu"` to `render_height_map`.
 
 Input XY coordinates must be projected in metres, and Z must be elevation in
-metres. The supplied cloud uses EPSG:32605 (UTM zone 5N). The ROI is centered
-on the header's XY bounding box, not the mean point position as in the original
-starter. Only cropped points are retained in memory. Adjust `CROP_SIZE`,
+metres. The supplied cloud uses EPSG:32605 (UTM zone 5N). Each run samples an
+ROI center uniformly from the header's XY bounds, keeping the entire square
+inside those bounds. Use `load_crop(LAZ_PATH, seed=42)` to repeat a location.
+Bounding boxes can contain gaps: an empty crop raises an explicit error rather
+than silently choosing another location. Only cropped points are retained in
+memory. Adjust `CROP_SIZE`,
 `IMG_RES`, and `DISK_RADIUS` at the top of the script.
+
+LiDAR points are XYZ samples, not square-metre cells. The 500 m square covers
+250,000 square metres, but its point count depends on sampling density and
+multiple returns. `load_crop`'s `chunk_size` controls the number of file records
+read at once, not the ROI area or output resolution. A smaller chunk lowers
+temporary loading memory but does not reduce the retained crop or renderer
+memory. Points in a file chunk need not be spatially contiguous.
 
 ## Renderer
 
