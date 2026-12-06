@@ -1,7 +1,11 @@
-# Python 3.12.1
+# Python 3.12.1 (install separately; pip does not install Python)
+# Direct dependencies only; no gsplat or CUDA extension is required.
+
+# LAZ reading and decompression
 laspy==2.7.0
 lazrs==0.9.0
+
+# CPU Gaussian rendering and plotting
 numpy==1.26.4
 torch==2.15.0
 matplotlib==3.8.2
-gsplat==1.5.3

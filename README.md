@@ -1,33 +1,30 @@
 # LAZ to 2DGS height map
 
-The starter script crops a Hawaii point cloud and renders a top-down elevation
-map with `gsplat`. Its current crop is 100 m square; the project target is
-500 m square.
+Randomly crops a 500 m x 500 m Hawaii LiDAR region and renders a 500 x 500
+elevation grid using pixel-by-pixel PyTorch Gaussian splatting on CPU.
 
-## Input data
+## Setup and run
 
-Place `Hawaii_points.laz` in the project directory before running the script.
-The dataset is approximately 391 MB and is excluded from Git because it exceeds
-GitHub's 100 MB per-file limit. It must be obtained separately; it is not
-included in this repository. The generated `height_map.png` is also excluded.
-
-## Dependencies
-
-The current environment uses Python 3.12.1. Install the pinned libraries from
-[requirements.txt](./requirements.txt) in the environment used to run the script:
+Use Python 3.12.1. Place `Hawaii_points.laz` in this directory; the dataset
+is not included in Git. Input coordinates must be in metres.
 
 ```sh
 python -m pip install -r requirements.txt
+python laz_to_2dgs_heightmap.py
 ```
 
-The requirements include `lazrs` for LAZ decompression. Python's version is
-recorded as a comment; Python must be installed separately.
+Output: `height_map.png`. The numerical height array is returned by
+`render_height_map`, but is not saved to disk. Uncovered pixels are NaN.
 
-## GPU support
+## Settings
 
-Device selection prefers CUDA, then Apple Metal through PyTorch's `mps`
-device, then CPU. However, `gsplat.rasterization_2dgs` requires CUDA kernels:
-selecting MPS does not port those kernels to Metal. The script fails early
-on MPS or CPU rather than loading the large cloud for an unsupported render.
-Rendering on a Mac requires a separate Metal/MPS-compatible rasterizer;
-this starter does not yet implement one.
+- `CROP_SIZE = 500.0`: ROI size in metres; pixels are always 1 m x 1 m.
+- `DISK_RADIUS = 0.5`: Gaussian standard deviation in metres.
+- Use `load_crop(LAZ_PATH, seed=42)` for a repeatable random ROI.
+
+## Method
+
+Adapted from the authors' [2DGS PyTorch reference](https://colab.research.google.com/drive/1qoclD7HJ3-o0O1R8cvV3PxLhoDCMsH8W?usp=sharing).
+Uses fixed horizontal disks, top-down alpha compositing, and no low-pass filter.
+This is not the full trained 2DGS pipeline; upper surfaces may include vegetation.
+No GPU or `gsplat` is required.
