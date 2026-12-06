@@ -70,6 +70,7 @@ def render_height_map(points, crop_size=CROP_SIZE, radius=DISK_RADIUS):
     points = points[torch.argsort(points[:, 2], descending=True)]
 
     grid_size = int(crop_size)
+    
     # Truncate Gaussian tails at three standard deviations.
     support = 3 * radius
     # Sample pixel centers (+0.5), with the ROI center at X=Y=0.
@@ -101,6 +102,7 @@ def render_height_map(points, crop_size=CROP_SIZE, radius=DISK_RADIUS):
             # Normalize only covered pixels; gaps remain NaN without dividing by zero.
             if pixel_coverage >= 0.1:
                 height[row, col] = (candidates[:, 2] * weights).sum() / pixel_coverage
+    
     return height.numpy()
 
 
