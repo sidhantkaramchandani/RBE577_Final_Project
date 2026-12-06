@@ -71,8 +71,9 @@ def render_height_map(points, crop_size=CROP_SIZE, radius=DISK_RADIUS):
 
     grid_size = int(crop_size)
     
-    # Truncate Gaussian tails at three standard deviations.
-    support = 3 * radius
+    # Truncate Gaussian tails at three standard deviations of our chosen Gaussian radius.
+    cutoff_sigma = 3
+    cutoff = cutoff_sigma * radius
     # Sample pixel centers (+0.5), with the ROI center at X=Y=0.
     xs = torch.arange(grid_size, dtype=torch.float32) + 0.5 - crop_size / 2
     # Image rows increase downward, so Y runs from north to south.
@@ -81,26 +82,27 @@ def render_height_map(points, crop_size=CROP_SIZE, radius=DISK_RADIUS):
 
     for row, y in enumerate(ys):
         # Select nearby surfels once per row; no pixels are rendered together.
-        row_points = points[(points[:, 1] - y).abs() <= support]
+        row_points = points[(points[:, 1] - y).abs() <= cutoff]
         if len(row_points) == 0:
             continue
         for col, x in enumerate(xs):
             # Filtering preserves the existing highest-to-lowest point order.
-            candidates = row_points[(row_points[:, 0] - x).abs() <= support]
+            candidates = row_points[(row_points[:, 0] - x).abs() <= cutoff]
             if len(candidates) == 0:
                 continue
             pixel = torch.stack((x, y))
             # Vertical rays meet horizontal disks at this pixel's XY position.
             distance_squared = ((candidates[:, :2] - pixel) / radius).square().sum(-1)
             # Chosen peak opacity is 0.95; squared distance 9 is three sigma.
-            alpha = 0.95 * torch.exp(-0.5 * distance_squared) * (distance_squared < 9)
+            alpha = 0.95 * torch.exp(-0.5 * distance_squared) * (distance_squared < cutoff_sigma**2)
             # Leading 1 means remaining[:-1] is visibility BEFORE each surfel.
             remaining = torch.cat((torch.ones_like(alpha[:1]), 1 - alpha)).cumprod(0)
             weights = remaining[:-1] * alpha
             # Total opacity equals one minus the final remaining transparency.
             pixel_coverage = 1 - remaining[-1]
-            # Normalize only covered pixels; gaps remain NaN without dividing by zero.
+            # Ignore weakly covered pixels - only assign a height when accumulated opacity is at least 10%
             if pixel_coverage >= 0.1:
+                # Assign the normalized (weighted average) height to this pixel.
                 height[row, col] = (candidates[:, 2] * weights).sum() / pixel_coverage
     
     return height.numpy()
