@@ -30,8 +30,10 @@ python laz_to_2dgs_heightmap.py
 python -m unittest discover -s tests
 ```
 
-Device selection prefers Apple Metal/MPS, then CUDA, then CPU. To explicitly
-render on CPU, pass `device="cpu"` to `render_height_map`.
+Rendering runs one pixel at a time on CPU. There are no device, tile-size, or
+batch-size settings. Each pixel covers 1 m x 1 m, so the 500 m square ROI
+produces a 500 x 500 elevation grid. There is no separate image-resolution
+setting; `crop_size` must be a positive whole number of metres.
 
 Input XY coordinates must be projected in metres, and Z must be elevation in
 metres. The supplied cloud uses EPSG:32605 (UTM zone 5N). Each run samples an
@@ -39,8 +41,7 @@ ROI center uniformly from the header's XY bounds, keeping the entire square
 inside those bounds. Use `load_crop(LAZ_PATH, seed=42)` to repeat a location.
 Bounding boxes can contain gaps: an empty crop raises an explicit error rather
 than silently choosing another location. Only cropped points are retained in
-memory. Adjust `CROP_SIZE`,
-`IMG_RES`, and `DISK_RADIUS` at the top of the script.
+memory. Adjust `CROP_SIZE` and `DISK_RADIUS` at the top of the script.
 
 LiDAR points are XYZ samples, not square-metre cells. The 500 m square covers
 250,000 square metres, but its point count depends on sampling density and
@@ -59,13 +60,23 @@ for [2D Gaussian Splatting](https://github.com/hbb1/2d-gaussian-splatting)
 This implementation specializes their ray-surface intersections to horizontal,
 isotropic disks and an exactly orthographic, top-down camera. This removes
 quaternions, camera matrices, RGB channels, and depth-to-elevation conversion.
-It retains the low-pass footprint filter, front-to-back alpha compositing,
-and coverage-normalized elevation. It uses a three-sigma cutoff rather than
-the notebook's one-sigma visualization cutoff.
+It retains Gaussian evaluation, front-to-back alpha compositing, and
+coverage-normalized elevation. It uses a three-sigma cutoff rather than
+the notebook's one-sigma visualization cutoff. For a minimal interpretation,
+it omits the notebook's low-pass filter: `DISK_RADIUS` directly controls the
+Gaussian standard deviation, with no minimum pixel footprint. Small disks
+can consequently leave gaps or alias at coarse resolutions.
 
-Tiles and depth-sorted point batches bound intermediate tensor memory.
-Transparency carries across batches, so batching preserves occlusion.
-Uncovered pixels are NaN; image rows run from north to south.
+Elevation is accumulated directly as weighted Z, without a reference-height
+offset. Float32 rendering introduces rounding error; focused tests check
+agreement with a float64 reference within 1 mm at terrain-scale elevations.
+
+Each row first selects nearby surfels, then each pixel selects candidates by X.
+Gaussian evaluation and compositing run separately for that pixel, avoiding an
+all-pixels-by-all-points tensor. Candidate surfels retain their depth ordering.
+The renderer returns only the height array. Coverage is a temporary scalar
+per pixel, used for normalization and the 0.1 opacity threshold; no separate
+coverage map is stored. Uncovered pixels are NaN; image rows run north to south.
 This is a fixed-surfel height-map renderer, not the complete trained 2DGS
 pipeline or a bit-for-bit replacement for `gsplat`. Alpha compositing favors
 upper surfaces, including vegetation, rather than identifying bare terrain.

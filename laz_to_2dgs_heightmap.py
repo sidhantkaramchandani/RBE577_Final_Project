@@ -7,7 +7,6 @@ import torch
 
 LAZ_PATH = Path(__file__).with_name("Hawaii_points.laz")
 CROP_SIZE = 500.0
-IMG_RES = 512
 DISK_RADIUS = 0.5  # Gaussian standard deviation in metres.
 
 
@@ -42,68 +41,67 @@ def load_crop(path, crop_size=CROP_SIZE, chunk_size=1_000_000, seed=None):
 
     if not crops:
         raise ValueError(f"The random ROI centered at {center} contains no points.")
+
     return np.concatenate(crops), center
 
 
 @torch.no_grad()
-def render_height_map(
-    points, crop_size=CROP_SIZE, resolution=IMG_RES, radius=DISK_RADIUS,
-    device="cpu", tile_size=16, batch_size=1024,
-):
-    """Rasterize horizontal surfels with the authors' 2DGS compositing math."""
-    if min(crop_size, resolution, radius, tile_size, batch_size) <= 0:
-        raise ValueError("Crop, resolution, radius, tile, and batch sizes must be positive.")
-    points = torch.as_tensor(points, dtype=torch.float32, device=device)
+def render_height_map(points, crop_size=CROP_SIZE, radius=DISK_RADIUS):
+    """Render horizontal Gaussian disks using simplified 2DGS alpha compositing.
+
+    Points contain ROI-relative X/Y and real-world Z elevation.
+    Radius is the Gaussian standard deviation in metres, not a hard boundary.
+    Each pixel covers one square metre; a 500 m crop gives a 500 x 500 grid.
+    Rendering runs one pixel at a time on CPU.
+    """
+    points = torch.as_tensor(points, dtype=torch.float32, device="cpu")
+
+    # Check inputs for validity
+    if not np.isfinite(crop_size) or crop_size <= 0 or crop_size != int(crop_size):
+        raise ValueError("Crop size must be a positive whole number of metres.")
+    if not np.isfinite(radius) or radius <= 0:
+        raise ValueError("Gaussian radius must be positive and finite.")
     if points.ndim != 2 or points.shape[1] != 3 or len(points) == 0:
         raise ValueError("Points must be a nonempty (N, 3) array.")
     if not torch.isfinite(points).all().item():
         raise ValueError("Point coordinates must be finite.")
 
+    # From above, higher surfaces are closer and must obscure lower surfaces.
     points = points[torch.argsort(points[:, 2], descending=True)]
-    pixel_size = crop_size / resolution
-    # Eq. 11's low-pass filter reduces to a minimum footprint for these disks.
-    sigma = max(radius, pixel_size / np.sqrt(2))
-    support = 3 * sigma
-    xs = (torch.arange(resolution, device=device) + 0.5) * pixel_size - crop_size / 2
-    ys = -xs
-    height = torch.full((resolution, resolution), float("nan"), device=device)
-    coverage = torch.zeros_like(height)
 
-    for row in range(0, resolution, tile_size):
-        tile_y = ys[row:row + tile_size]
-        row_points = points[
-            (points[:, 1] >= tile_y[-1] - support)
-            & (points[:, 1] <= tile_y[0] + support)
-        ]
-        for col in range(0, resolution, tile_size):
-            tile_x = xs[col:col + tile_size]
-            candidates = row_points[
-                (row_points[:, 0] >= tile_x[0] - support)
-                & (row_points[:, 0] <= tile_x[-1] + support)
-            ]
+    grid_size = int(crop_size)
+    # Truncate Gaussian tails at three standard deviations.
+    support = 3 * radius
+    # Sample pixel centers (+0.5), with the ROI center at X=Y=0.
+    xs = torch.arange(grid_size, dtype=torch.float32) + 0.5 - crop_size / 2
+    # Image rows increase downward, so Y runs from north to south.
+    ys = -xs
+    height = torch.full((grid_size, grid_size), float("nan"))
+
+    for row, y in enumerate(ys):
+        # Select nearby surfels once per row; no pixels are rendered together.
+        row_points = points[(points[:, 1] - y).abs() <= support]
+        if len(row_points) == 0:
+            continue
+        for col, x in enumerate(xs):
+            # Filtering preserves the existing highest-to-lowest point order.
+            candidates = row_points[(row_points[:, 0] - x).abs() <= support]
             if len(candidates) == 0:
                 continue
-            yy, xx = torch.meshgrid(tile_y, tile_x, indexing="ij")
-            pixels = torch.stack((xx.flatten(), yy.flatten()), dim=-1)
-            transparency = torch.ones(len(pixels), device=device)
-            elevation_sum = torch.zeros_like(transparency)
-            reference_z = candidates[0, 2]
-
-            for batch in candidates.split(batch_size):
-                # Orthographic rays meet horizontal disks at each pixel's XY.
-                distance_squared = ((pixels[None] - batch[:, None, :2]) / sigma).square().sum(-1)
-                alpha = 0.95 * torch.exp(-0.5 * distance_squared) * (distance_squared < 9)
-                remaining = torch.cat((torch.ones_like(alpha[:1]), 1 - alpha)).cumprod(0)
-                weights = transparency[None] * remaining[:-1] * alpha
-                elevation_sum += ((batch[:, 2] - reference_z)[:, None] * weights).sum(0)
-                transparency *= remaining[-1]
-
-            alpha_sum = 1 - transparency
-            tile_height = reference_z + elevation_sum / alpha_sum.clamp_min(1e-8)
-            tile_height[alpha_sum < 0.1] = float("nan")
-            height[row:row + tile_size, col:col + tile_size] = tile_height.reshape(xx.shape)
-            coverage[row:row + tile_size, col:col + tile_size] = alpha_sum.reshape(xx.shape)
-    return height.cpu().numpy(), coverage.cpu().numpy()
+            pixel = torch.stack((x, y))
+            # Vertical rays meet horizontal disks at this pixel's XY position.
+            distance_squared = ((candidates[:, :2] - pixel) / radius).square().sum(-1)
+            # Chosen peak opacity is 0.95; squared distance 9 is three sigma.
+            alpha = 0.95 * torch.exp(-0.5 * distance_squared) * (distance_squared < 9)
+            # Leading 1 means remaining[:-1] is visibility BEFORE each surfel.
+            remaining = torch.cat((torch.ones_like(alpha[:1]), 1 - alpha)).cumprod(0)
+            weights = remaining[:-1] * alpha
+            # Total opacity equals one minus the final remaining transparency.
+            pixel_coverage = 1 - remaining[-1]
+            # Normalize only covered pixels; gaps remain NaN without dividing by zero.
+            if pixel_coverage >= 0.1:
+                height[row, col] = (candidates[:, 2] * weights).sum() / pixel_coverage
+    return height.numpy()
 
 
 def plot_height_map(height_map):
@@ -124,20 +122,13 @@ def plot_height_map(height_map):
 
 
 def main():
-    device = "mps" if torch.backends.mps.is_available() else (
-        "cuda" if torch.cuda.is_available() else "cpu"
-    )
-    print(f"Using device: {device}")
-
     print(f"Loading a random {CROP_SIZE:g} m square ROI from {LAZ_PATH.name}...")
     points, center = load_crop(LAZ_PATH)
     print(f"ROI center: {center}; points after crop: {len(points):,}")
 
-    height_map, _ = render_height_map(points, device=device)
-    covered = np.isfinite(height_map).mean()
-    if covered == 0:
+    height_map = render_height_map(points)
+    if not np.isfinite(height_map).any():
         raise RuntimeError("Rendering produced no sufficiently covered pixels.")
-    print(f"Covered pixels: {covered:.1%}")
     plot_height_map(height_map)
 
 
