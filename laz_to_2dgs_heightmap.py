@@ -1,11 +1,7 @@
-from pathlib import Path
-
 import laspy
-import matplotlib.pyplot as plt
 import numpy as np
 import torch
 
-LAZ_PATH = Path(__file__).with_name("Hawaii_points.laz")
 CROP_SIZE = 500.0
 DISK_RADIUS = 0.5  # Gaussian standard deviation in metres.
 
@@ -106,35 +102,3 @@ def render_height_map(points, crop_size=CROP_SIZE, radius=DISK_RADIUS):
                 height[row, col] = (candidates[:, 2] * weights).sum() / pixel_coverage
     
     return height.numpy()
-
-
-def plot_height_map(height_map):
-    plt.figure(figsize=(8, 8))
-    plt.imshow(
-        height_map, cmap="terrain",
-        extent=(-CROP_SIZE / 2, CROP_SIZE / 2, -CROP_SIZE / 2, CROP_SIZE / 2),
-    )
-    plt.colorbar(label="Elevation (m)")
-    plt.title("2DGS Orthographic Height Map")
-    plt.xlabel("Easting relative to ROI center (m)")
-    plt.ylabel("Northing relative to ROI center (m)")
-    plt.tight_layout()
-    output = LAZ_PATH.with_name("height_map.png")
-    plt.savefig(output, dpi=200)
-    plt.close()
-    print(f"Saved {output.name}")
-
-
-def main():
-    print(f"Loading a random {CROP_SIZE:g} m square ROI from {LAZ_PATH.name}...")
-    points, center = load_crop(LAZ_PATH)
-    print(f"ROI center: {center}; points after crop: {len(points):,}")
-
-    height_map = render_height_map(points)
-    if not np.isfinite(height_map).any():
-        raise RuntimeError("Rendering produced no sufficiently covered pixels.")
-    plot_height_map(height_map)
-
-
-if __name__ == "__main__":
-    main()

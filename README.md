@@ -10,7 +10,7 @@ is not included in Git. Input coordinates must be in metres.
 
 ```sh
 python -m pip install -r requirements.txt
-python laz_to_2dgs_heightmap.py
+python main.py
 ```
 
 Output: `height_map.png`. The numerical height array is returned by
@@ -18,9 +18,12 @@ Output: `height_map.png`. The numerical height array is returned by
 
 ## Settings
 
+`main.py` handles running and plotting; `laz_to_2dgs_heightmap.py` contains
+`load_crop`, `render_height_map`, and these settings:
+
 - `CROP_SIZE = 500.0`: ROI size in metres; pixels are always 1 m x 1 m.
 - `DISK_RADIUS = 0.5`: Gaussian standard deviation in metres.
-- Use `load_crop(LAZ_PATH, seed=42)` for a repeatable random ROI.
+- In `main.py`, use `load_crop(LAZ_PATH, seed=42)` for a repeatable random ROI.
 
 ## Method
 
