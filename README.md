@@ -25,6 +25,15 @@ Output: `height_map.png`. The numerical height array is returned by
 - `DISK_RADIUS = 0.5`: Gaussian standard deviation in metres.
 - In `main.py`, use `load_crop(LAZ_PATH, seed=42)` for a repeatable random ROI.
 
+## Candidate landing-zone centers
+
+`landing_zone_search.py` provides `sample_candidate_centers(height_map,
+radius=30.0, spacing=10)`. It returns an `(N, 2)` array of `(row, column)`
+pixel indices on a regular 10 m grid where a 30 m radius (60 m diameter)
+circle fits within the map. The default 500 x 500 map yields 1,936 candidates.
+It assumes 1 m pixels and checks boundaries only, not missing data or landing
+suitability. No fitting pixel centers produces an empty `(0, 2)` array.
+
 ## Method
 
 Adapted from the authors' [2DGS PyTorch reference](https://colab.research.google.com/drive/1qoclD7HJ3-o0O1R8cvV3PxLhoDCMsH8W?usp=sharing).

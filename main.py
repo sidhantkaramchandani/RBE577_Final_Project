@@ -4,6 +4,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from laz_to_2dgs_heightmap import CROP_SIZE, load_crop, render_height_map
+from landing_zone_search import sample_candidate_centers
 
 LAZ_PATH = Path(__file__).with_name("Hawaii_points.laz")
 
@@ -34,6 +35,9 @@ def main():
     if not np.isfinite(height_map).any():
         raise RuntimeError("Rendering produced no sufficiently covered pixels.")
     plot_height_map(height_map)
+
+    landing_zones = sample_candidate_centers(height_map)
+    print(f"Found {len(landing_zones)} landing zones.")
 
 
 if __name__ == "__main__":
