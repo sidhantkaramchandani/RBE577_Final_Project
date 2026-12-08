@@ -4,9 +4,10 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from laz_to_2dgs_heightmap import CROP_SIZE, load_crop, render_height_map
-from landing_zone_search import sample_candidate_centers
+from landing_zone_search import filter_centers_by_slope, sample_candidate_centers
 
 LAZ_PATH = Path(__file__).with_name("Hawaii_points.laz")
+MAX_SLOPE_DEGREES = 2.0
 
 
 def plot_height_map(height_map):
@@ -36,8 +37,11 @@ def main():
         raise RuntimeError("Rendering produced no sufficiently covered pixels.")
     plot_height_map(height_map)
 
-    landing_zones = sample_candidate_centers(height_map)
-    print(f"Found {len(landing_zones)} landing zones.")
+    centers = sample_candidate_centers(height_map)
+    landing_zones = filter_centers_by_slope(
+        height_map, centers, max_slope=MAX_SLOPE_DEGREES
+    )
+    print(f"Found {len(landing_zones)} slope-qualified candidate centers.")
 
 
 if __name__ == "__main__":

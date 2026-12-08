@@ -23,16 +23,26 @@ Output: `height_map.png`. The numerical height array is returned by
 
 - `CROP_SIZE = 500.0`: ROI size in metres; pixels are always 1 m x 1 m.
 - `DISK_RADIUS = 0.5`: Gaussian standard deviation in metres.
+- `MAX_SLOPE_DEGREES = 2.0` in `main.py`: maximum candidate plane slope.
 - In `main.py`, use `load_crop(LAZ_PATH, seed=42)` for a repeatable random ROI.
 
 ## Candidate landing-zone centers
 
 `landing_zone_search.py` provides `sample_candidate_centers(height_map,
-radius=30.0, spacing=10)`. It returns an `(N, 2)` array of `(row, column)`
+radius=30, spacing=10)`. It returns an `(N, 2)` array of `(row, column)`
 pixel indices on a regular 10 m grid where a 30 m radius (60 m diameter)
 circle fits within the map. The default 500 x 500 map yields 1,936 candidates.
 It assumes 1 m pixels and checks boundaries only, not missing data or landing
 suitability. No fitting pixel centers produces an empty `(0, 2)` array.
+Radius must be a positive integer (not a float); spacing must be a positive
+whole number of metres.
+
+`filter_centers_by_slope(height_map, centers, radius=30, max_slope=2.0)`
+fits `z = a*x + b*y + c` to the pixel centers inside each circle using NumPy
+least squares. It returns only centers with `degrees(arctan(hypot(a, b)))`
+at most 2 degrees. Circles containing any NaN or infinite elevation are rejected.
+The pipeline prints counts rejected for missing data and excessive slope.
+This measures overall tilt, not smoothness, obstacles, or landing safety.
 
 ## Method
 
