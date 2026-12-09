@@ -25,8 +25,9 @@ def sample_candidate_centers(height_map, radius=30, spacing=10):
 
 
 def filter_centers_by_slope(height_map, centers, radius=30, max_slope=2.0):
-    """Return only (row, column) centers with plane slope <= max_slope degrees.
+    """Return valid (row, column) centers and their matching slopes in degrees.
 
+    Keeps only centers with plane slope <= max_slope degrees.
     Uses 1 m pixels and least squares to fit z = a*x + b*y + c within
     each circle. Slope is degrees(arctan(hypot(a, b))), a nonnegative
     magnitude that includes tilt in any direction, not terrain smoothness.
@@ -47,22 +48,26 @@ def filter_centers_by_slope(height_map, centers, radius=30, max_slope=2.0):
 
     rows, cols = np.indices(height_map.shape)
     valid_centers = []
+    valid_slopes = []
 
     for row, col in centers:
         # To check if a point is inside a circle, compare the squared distance
         # between the point and the circle's center to the squared radius.
         inside = (cols - col)**2 + (rows - row)**2 <= radius**2
-        height_map_for_center = np.asarray(height_map[inside], dtype=float)
+        height_map_for_center = height_map[inside]
         if not np.isfinite(height_map_for_center).all():
             continue
 
+        # Fit a plane (z = a*x + b*y + c) to the points inside the circle using least squares.
         x = cols[inside]
         y = rows[inside]
         z = height_map_for_center
-        design = np.column_stack((x, y, np.ones(len(z))))
-        a, b, _ = np.linalg.lstsq(design, z, rcond=None)[0]
+        data_points = np.column_stack((x, y, np.ones(len(z))))
+        a, b, _ = np.linalg.lstsq(data_points, z, rcond=None)[0]
+        # The slope of the plane is the arctangent of the hypotenuse of the coefficients a and b.
         slope = np.degrees(np.arctan(np.hypot(a, b)))
         if slope <= max_slope:
             valid_centers.append((row, col))
+            valid_slopes.append(slope)
 
-    return np.array(valid_centers, dtype=int).reshape(-1, 2)
+    return np.array(valid_centers, dtype=int), np.array(valid_slopes, dtype=float)

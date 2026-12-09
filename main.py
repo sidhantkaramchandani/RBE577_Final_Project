@@ -38,7 +38,7 @@ def main():
     plot_height_map(height_map)
 
     centers = sample_candidate_centers(height_map)
-    landing_zones = filter_centers_by_slope(
+    landing_zones, slopes_degrees = filter_centers_by_slope(
         height_map, centers, max_slope=MAX_SLOPE_DEGREES
     )
     print(
