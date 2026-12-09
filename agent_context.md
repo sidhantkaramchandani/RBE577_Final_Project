@@ -238,7 +238,25 @@ Keep angles <= configurable `max_slope`; main uses 2 degrees for the assignment.
 **`filter_centers_by_slope(height_map, centers, radius=30, max_slope=2.0)`**
 
   Builds `rows, cols = np.indices(height_map.shape)` once.
-  Each center uses a full-map vectorized circular mask:
+
+Next is the check to see what points are in the circle with each chosen center.
+Let $(x, y)$ be the point coordinates, $(h, k)$ the circle center, and $r$
+the radius. Calculate the squared distance:
+
+$$
+d^2 = (x-h)^2 + (y-k)^2
+$$
+
+Compare $d^2$ to $r^2$: a point is inside the circle when $d^2 < r^2$,
+on the boundary when $d^2 = r^2$, and outside when $d^2 > r^2$.
+The mask includes both the interior and boundary:
+
+$$
+(x-h)^2 + (y-k)^2 \leq r^2
+$$
+
+In the code, $(x, y)$ corresponds to `(cols, rows)`, $(h, k)$ to
+`(col, row)`, and $r$ to `radius`. Each center uses a full-map vectorized circular mask:
 
 ```python
 (cols - col)**2 + (rows - row)**2 <= radius**2
