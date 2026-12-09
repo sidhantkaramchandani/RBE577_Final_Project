@@ -41,7 +41,10 @@ def main():
     landing_zones = filter_centers_by_slope(
         height_map, centers, max_slope=MAX_SLOPE_DEGREES
     )
-    print(f"Found {len(landing_zones)} slope-qualified candidate centers.")
+    print(
+        f"Kept {len(landing_zones)} of {len(centers)} candidate centers; "
+        f"rejected {len(centers) - len(landing_zones)} for missing data or excessive slope."
+    )
 
 
 if __name__ == "__main__":

@@ -39,9 +39,11 @@ whole number of metres.
 
 `filter_centers_by_slope(height_map, centers, radius=30, max_slope=2.0)`
 fits `z = a*x + b*y + c` to the pixel centers inside each circle using NumPy
-least squares. It returns only centers with `degrees(arctan(hypot(a, b)))`
+least squares. Each center uses a vectorized distance mask over the full map.
+It returns only centers with `degrees(arctan(hypot(a, b)))`
 at most 2 degrees. Circles containing any NaN or infinite elevation are rejected.
-The pipeline prints counts rejected for missing data and excessive slope.
+The pipeline prints kept and total rejected counts; rejections combine missing
+data and excessive slope.
 This measures overall tilt, not smoothness, obstacles, or landing safety.
 
 ## Method
