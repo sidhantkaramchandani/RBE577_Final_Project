@@ -4,10 +4,11 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from laz_to_2dgs_heightmap import CROP_SIZE, load_crop, render_height_map
-from landing_zone_search import filter_centers_by_slope, sample_candidate_centers
+from landing_zone_search import filter_landing_zone_centers, sample_candidate_centers
 
 LAZ_PATH = Path(__file__).with_name("Hawaii_points.laz")
 MAX_SLOPE_DEGREES = 2.0
+MAX_ROUGHNESS_METRES = 0.10
 
 
 def plot_height_map(height_map):
@@ -32,18 +33,24 @@ def main():
     points, center = load_crop(LAZ_PATH)
     print(f"ROI center: {center}; points after crop: {len(points):,}")
 
+    print("Rendering height map...")
     height_map = render_height_map(points)
     if not np.isfinite(height_map).any():
         raise RuntimeError("Rendering produced no sufficiently covered pixels.")
     plot_height_map(height_map)
 
+    print("Sampling candidate landing zone centers...")
     centers = sample_candidate_centers(height_map)
-    landing_zones, slopes_degrees = filter_centers_by_slope(
-        height_map, centers, max_slope=MAX_SLOPE_DEGREES
+
+    print("Filtering landing zone centers based on slope and roughness...")
+    landing_zones, slopes_degrees, roughness_metres = filter_landing_zone_centers(
+        height_map, centers, max_roughness=MAX_ROUGHNESS_METRES,
+        max_slope=MAX_SLOPE_DEGREES,
     )
+
     print(
         f"Kept {len(landing_zones)} of {len(centers)} candidate centers; "
-        f"rejected {len(centers) - len(landing_zones)} for missing data or excessive slope."
+        f"rejected {len(centers) - len(landing_zones)} for missing data, slope, or roughness."
     )
 
 

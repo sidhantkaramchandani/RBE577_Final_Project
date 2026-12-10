@@ -1,6 +1,6 @@
 # Project handoff
 
-**Updated:** 2026-12-09.
+**Updated:** 2026-12-10.
 **Repository:** sidhantkaramchandani/RBE577_Final_Project.
 
 This file is tracked in Git. It is a handoff snapshot, not
@@ -17,11 +17,11 @@ automatically synchronized documentation; inspect current files before editing.
 generate a height map more simply.
 
 - **Implemented:** random crop loading, CPU rendering, plotting, regular candidate
-  sampling, and least-squares plane-slope filtering.
-- **Designed, NOT implemented:** RMS roughness relative to the fitted plane.
+  sampling, least-squares plane-slope filtering, and RMS roughness filtering.
 - **Pending discussion:** obstacle detection, elevation criteria, and overall scoring.
 
-Current work is documentation/design only; do not implement roughness yet.
+User authorized RMS implementation on 2026-12-10 and requested comparing
+0.05, 0.10, and 0.20 m exploratory thresholds on the next pipeline run.
 
 ## 2. Files, settings, and execution
 
@@ -31,10 +31,14 @@ Current work is documentation/design only; do not implement roughness yet.
   file, independent of shell cwd. Loads a random crop, prints its center and
   point count, renders, rejects an entirely nonfinite map, and saves the plot.
 
-  Samples centers, then unpacks `landing_zones, slopes_degrees` from the slope
-  filter. `MAX_SLOPE_DEGREES = 2.0` is passed explicitly as `max_slope`.
-  Prints kept/initial counts and combined missing-data/excessive-slope
-  rejections.
+  Samples centers, then unpacks `landing_zones, slopes_degrees, roughness_metres`
+  from `filter_landing_zone_centers`. `MAX_SLOPE_DEGREES = 2.0` is passed as
+  `max_slope`. `MAX_ROUGHNESS_METRES = 0.10` is the current exploratory
+  setting chosen by the user after the experiment. Configurability is deferred
+  to later; do not add configuration machinery yet. Prints kept/total
+  rejection counts combining missing data, slope, and roughness.
+  User clarified the three thresholds were for a one-off experiment, NOT
+  three settings/comparisons to keep in the program.
 
   `plot_height_map()` owns plotting, saving, and cleanup: terrain colormap,
   elevation colorbar, relative easting/northing axes, 8 x 8 inch figure,
@@ -50,7 +54,8 @@ Current work is documentation/design only; do not implement roughness yet.
 
 ### [landing_zone_search.py](./landing_zone_search.py)
 
-  `sample_candidate_centers()` and `filter_centers_by_slope()`.
+  `sample_candidate_centers()` and `filter_landing_zone_centers()`, with
+  `filter_by_slope()` and `filter_by_roughness()` helpers.
   Defaults: `radius=30` m, `spacing=10` m, `max_slope=2.0` degrees.
   Implementation contracts and chosen/planned algorithms are in Section 3.
 
@@ -235,7 +240,8 @@ $$
 
 Keep angles <= configurable `max_slope`; main uses 2 degrees for the assignment.
 
-**`filter_centers_by_slope(height_map, centers, radius=30, max_slope=2.0)`**
+**`filter_landing_zone_centers(height_map, centers, max_roughness, radius=30,
+max_slope=2.0)`**
 
   Builds `rows, cols = np.indices(height_map.shape)` once.
 
@@ -262,16 +268,19 @@ In the code, $(x, y)$ corresponds to `(cols, rows)`, $(h, k)$ to
 (cols - col)**2 + (rows - row)**2 <= radius**2
 ```
 
-  Rejects any circle containing a nonfinite height.
   `x = cols[inside]`, `y = rows[inside]`, `z = height_map[inside]`.
   `np.linalg.lstsq(column_stack(x, y, ones), z, rcond=None)[0]` gives a, b, c.
   Tilt direction is irrelevant; swapping X/Y preserves the slope magnitude.
-  Returns `(valid_centers, slopes_degrees)`: aligned arrays of passing centers
-  and actual nonnegative degree angles, NOT normalized metric scores.
+  Fits once and calls `filter_by_slope(coefficients, max_slope)` and, if slope
+  passes, `filter_by_roughness(residuals, len(z), max_roughness)`, using the
+  second return value from `lstsq` (SSE, not pointwise residuals).
+  Each helper returns `(passes, measured_metric)`.
+  Returns `(valid_centers, slopes_degrees, roughness_metres)`: aligned arrays
+  for centers passing both limits, NOT normalized metric scores.
   Uses strict `<=` with no numerical tolerance.
   Expects centers from the sampler with matching radius.
 
-### 3.5 Part 2: RMS roughness (chosen design; NOT implemented)
+### 3.5 Part 2: RMS roughness (implemented)
 
 Reuse the same fitted plane to separate overall tilt from unevenness.
 For $N$ samples in the circle, calculate vertical residuals:
@@ -290,18 +299,23 @@ $R$ is in metres. A perfectly planar surface has zero roughness regardless of
 tilt. Squaring prevents signed errors from cancelling and weights larger
 deviations more strongly. Accept the roughness check when $R \leq R_{\max}$.
 Lower $R_{\max}$ requires a more planar surface; higher $R_{\max}$ permits more
-unevenness. No threshold has been chosen. Values of 0.05, 0.10, and 0.20 m
-were only suggested for exploratory comparisons, not accepted safety limits.
-Continue rejecting circles with nonfinite heights, as in slope filtering.
+unevenness. User chose to compare 0.05, 0.10, and 0.20 m on the next pipeline
+run; these remain exploratory comparisons, not accepted safety limits.
+Continue rejecting circles with invalid heights, as in slope filtering.
 
 **NumPy detail:** `lstsq` returns `(coefficients, residuals, rank, singular_values)`.
 For a 1D height vector and a full-rank, overdetermined plane fit, its
 "residuals" is a one-element array containing the **SUM OF SQUARED residuals**
 (SSE), not the individual signed $r_i$ values. RMS is $\sqrt{\mathrm{SSE}/N}$, using
-the number of samples $N$, NOT $N-3$. The current code only uses coefficients.
+the number of samples $N$.
 The returned residuals array is empty if the matrix rank is below 3 or
-$N \leq 3$; empty must not be interpreted as zero roughness. Pointwise residuals,
-if needed, are `z - A @ coefficients`. Implementation details remain deferred.
+$N \leq 3$; empty must not be interpreted as zero roughness.
+The implementation uses the second return value from `lstsq` and computes
+`sqrt(residuals[0] / N)`.
+The helper raises ValueError if SSE is not a one-element array or N is not
+positive; an empty residual array must never become zero roughness.
+`max_roughness` must be finite and nonnegative. Both metric limits use `<=`
+without a numerical tolerance.
 
 API reference: [NumPy lstsq](https://numpy.org/doc/1.26/reference/generated/numpy.linalg.lstsq.html).
 
@@ -320,8 +334,8 @@ and threshold effects are directly explainable. See DNN caveats below.
 #### Scope and safety
 
   Results are potential-zone screening, NOT landing-safety certification.
-  Current retained centers are slope-qualified only; roughness is unimplemented,
-  and obstacles, clearance, aircraft footprint, and other criteria remain.
+  Current retained centers pass slope and RMS roughness limits;
+  obstacles, clearance, aircraft footprint, and other criteria remain.
   Neither the map nor high Gaussian opacity establishes landing safety.
   The assignment specifies 0-2 degree slope; raising it to 10-15 degrees
   changes that criterion, not merely noise tolerance. Aircraft-safe limits
@@ -410,7 +424,7 @@ and threshold effects are directly explainable. See DNN caveats below.
 
 Not implemented or requested for immediate implementation:
 
-- Evaluate chosen RMS design and discuss obstacle/elevation criteria.
+- Evaluate implemented RMS design on real terrain and discuss obstacle/elevation criteria.
 - Refine promising candidate regions using finer grids, Gaussian scales
   informed by actual sampling density, and raw-point/local-maximum checks.
   Example experiments: 0.25 m pixels and 0.1-0.25 m Gaussian scales; these
@@ -420,9 +434,35 @@ Not implemented or requested for immediate implementation:
 
 For the report, explain nearby Gaussian neighborhoods, two-stage XY selection,
 overlap across neighboring pixels, descending-Z compositing, coverage
-normalization, plane slope, and the proposed RMS measure. Include Section 3.7.
+normalization, plane slope, and the RMS measure. Include Section 3.7.
 
 ## 5. Validation and experimental evidence
+
+2026-12-10 real pipeline experiment used load_crop(seed=42), without changing
+the program's normal random-crop default. ROI center was
+[262533.8389892, 2148406.87806814], with 1,530,094 points and all 250,000 map
+pixels finite. Of 1,936 sampled centers, 1,872 passed the missing-data/slope
+checks (64 slope rejections, no missing-data rejections).
+One-off comparison on the same fitted circles:
+
+| RMS limit | Kept | Rejected by roughness alone | Total rejected |
+| --- | ---: | ---: | ---: |
+| 0.05 m | 0 | 1,872 | 1,936 |
+| 0.10 m | 245 | 1,627 | 1,691 |
+| 0.20 m | 801 | 1,071 | 1,135 |
+
+RMS among slope-qualified centers ranged from 0.068888 to 0.497294 m.
+End-to-end run took 37.1 s and saved height_map.png. Results describe one
+crop, not all terrain or safety suitability. After reviewing these results,
+the user chose 0.10 m for now, with configurability deferred to later.
+The experimental wrappers were in-memory only; no experiment script was added.
+
+2026-12-10 focused checks validated known residual RMS values (0.03, 0.075,
+0.15, 0.25 m), rejection by slope and missing data, aligned returned metrics,
+empty results, invalid thresholds, helper equality boundaries, one fit per
+finite circle, equivalence of three comparisons to separate threshold runs,
+and mocked main reporting. SSE-based RMS was verified against pointwise RMS;
+empty/invalid residual output raises explicitly rather than passing as zero.
 
 Focused checks covered crop bounds/reproducibility, boundary inclusion,
 invalid/empty inputs, Gaussian cutoff, depth ordering, and float64
