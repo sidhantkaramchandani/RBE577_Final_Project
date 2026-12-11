@@ -1,11 +1,12 @@
 # Project handoff
 
-**Updated:** 2026-12-10
+**Updated:** 2026-12-11
 
 **Repository:** sidhantkaramchandani/RBE577_Final_Project
 
-This file is tracked in Git. It describes the project at this date; it is not
-automatically synchronized with the code. Inspect current files before editing.
+This file is tracked in Git and serves as a handoff for the project. It explains
+what currently works, how the methods work, and which questions remain open.
+It is updated manually, so inspect the current code before making changes.
 
 ## 1. Project at a glance
 
@@ -19,17 +20,29 @@ The project has two main goals:
 2DGS is a project requirement, even though conventional LiDAR gridding could
 produce a height map more simply.
 
-**Working now:** random crop loading, CPU rendering, plotting, regularly sampled
-candidate centers, least-squares plane fitting, slope filtering, and RMS
-roughness filtering.
+**Working now:** the pipeline can load a random crop, render its elevation map
+on CPU, and save a plot. It then samples potential landing-zone centers and
+fits a plane inside each circle. Candidates are screened for slope, RMS
+roughness, and maximum absolute residual.
 
-**Current screening limits:** 2 degrees of plane slope and 0.10 m RMS roughness.
-The roughness limit was chosen after comparing 0.05, 0.10, and 0.20 m on one real
-crop; see Section 5. It is an exploratory choice, not a validated safety limit.
-Making it configurable is deferred.
+**Current screening limits:** the fitted plane may have at most 2 degrees of
+slope, and RMS roughness may be at most 0.10 m. The user chose the roughness
+limit after comparing 0.05, 0.10, and 0.20 m on one real crop. Section 5 records
+that comparison.
 
-**Still to design:** obstacle detection, absolute elevation criteria, and overall
-suitability scoring. Passing the current checks does not certify a landing zone.
+**Obstacle/depression screening:** each elevation sample must also be within
+0.30 m of the same fitted plane. This maximum-absolute-residual check catches
+individual deviations that could be diluted in the RMS average. The user chose
+0.30 m as a starting point alongside the 0.10 m RMS limit.
+
+The residual thresholds are exploratory, not validated safety limits. They can
+currently be changed by editing constants in `global_params.py`; a separate configuration
+interface is deferred.
+
+**Still to design:** absolute elevation criteria and overall suitability scoring.
+Passing the current checks does not certify a landing zone. Terrain material
+and disallowed-location assessment are project-wide limitations deferred to
+future projects, not part of the geometric obstacle check.
 
 ## 2. Running the project and finding the code
 
@@ -64,42 +77,50 @@ These are direct pins, not a complete transitive dependency lock.
 
 | File | Responsibility |
 | --- | --- |
-| [main.py](./main.py) | Runs the pipeline, holds screening settings, and plots the map. |
+| [global_params.py](./global_params.py) | Defines the shared crop, Gaussian, circle, and screening settings. |
+| [main.py](./main.py) | Runs the pipeline and plots the map. |
 | [laz_to_2dgs_heightmap.py](./laz_to_2dgs_heightmap.py) | Loads crops and renders elevations; has no executable entry point. |
-| [landing_zone_search.py](./landing_zone_search.py) | Samples centers, fits planes, and applies slope and roughness checks. |
+| [landing_zone_search.py](./landing_zone_search.py) | Samples centers, fits planes, and applies slope, roughness, and maximum-residual checks. |
 | [README.md](./README.md) | Concise setup, settings, output, filtering, and method caveats. |
 
 ### Settings and pipeline flow
 
-The processing module defines:
+Edit `global_params.py` to change the shared settings:
 
-- `CROP_SIZE = 500.0` metres.
-- `DISK_RADIUS = 0.5` metres, the Gaussian standard deviation.
+- `LIDAR_CROP_SIZE = 500.0` metres.
+- `GAUSS_DISK_RADIUS = 0.5` metres, the Gaussian standard deviation.
 
-These constants are captured in function defaults. Pass explicit arguments when
-using different crop sizes or Gaussian scales. The module imports laspy, NumPy,
-and PyTorch, but neither gsplat nor plotting dependencies.
-
-The entry point defines:
-
-- `LAZ_PATH`: `Hawaii_points.laz` beside `main.py`, independent of the shell's
-  working directory.
+- `LZ_RADIUS_METRES = 30`, shared by candidate sampling and filtering.
+  This must be a positive integer in metres.
 - `MAX_SLOPE_DEGREES = 2.0`.
 - `MAX_ROUGHNESS_METRES = 0.10`.
+- `MAX_RESIDUAL_METRES = 0.30`.
 
-The pipeline loads a random crop, prints its center and point count, renders the
-map, and saves a plot. It then samples centers and calls
-`filter_landing_zone_centers`, passing the two screening limits explicitly.
-The returned arrays are unpacked as
-`landing_zones, slopes_degrees, roughness_metres`.
+Both processing modules import the settings they use from this file. Crop size
+and Gaussian radius are captured in the loader and renderer's function defaults
+when the module is imported. Restart the program after editing settings, or
+pass explicit arguments when calling these functions with different values.
 
-The summary reports how many centers were kept and the total rejected for
-missing data, slope, or roughness. The three experimental RMS limits are not
-three settings to keep in the program.
+`LAZ_PATH` remains in `main.py`. It locates `Hawaii_points.laz` beside the entry
+point, independently of the shell's working directory.
+
+The pipeline starts by loading a random crop and printing its center and point
+count. It renders the elevation map and saves the plot before screening any
+landing zones.
+
+Next, it samples candidate centers and calls `filter_landing_zone_centers`,
+passing `LZ_RADIUS_METRES` to both functions so their circles use the same
+radius. All three screening limits are also passed explicitly. The returned arrays are unpacked
+as `landing_zones, slopes_degrees, roughness_metres, max_residuals_metres`.
+
+The final summary reports how many centers were kept and how many were rejected
+for missing data or a failed geometric check. It does not print individual
+centers, their metrics, or a separate rejection count for each criterion.
 
 `plot_height_map()` handles all plotting, saving, and cleanup. It uses a terrain
 colormap, an elevation colorbar, relative easting/northing axes, an 8 x 8 inch
-figure, tight layout, and 200 dpi output to `height_map.png`.
+figure, tight layout, and 200 dpi output to `height_map.png`. The current plot
+shows the elevation map only; it does not overlay candidate circles.
 
 ## 3. How the algorithms work
 
@@ -121,7 +142,7 @@ Stored raw coordinates are `int32` with scale 0.01. Laspy's scaled x/y/z values
 are `float64` and include fractional metres. A LiDAR point is an XYZ sample,
 not a one-square-metre cell; density and multiple returns vary by location.
 
-**Function:** `load_crop(path, crop_size=CROP_SIZE, chunk_size=1_000_000, seed=None)`
+**Function:** `load_crop(path, crop_size=LIDAR_CROP_SIZE, chunk_size=1_000_000, seed=None)`
 
 The loader checks for positive crop and chunk sizes, then finds the range of
 crop centers that fits inside the point cloud's XY bounding box:
@@ -131,9 +152,10 @@ lower = header XY minima + crop_size / 2
 upper = header XY maxima - crop_size / 2
 ```
 
-It rejects a crop that cannot fit. Otherwise,
-`np.random.default_rng(seed).uniform(lower, upper)` chooses a center.
-The default `seed=None` gives a fresh location; `seed=42` is reproducible.
+If the crop cannot fit within those bounds, the loader raises an error.
+Otherwise, `np.random.default_rng(seed).uniform(lower, upper)` chooses a center.
+The default `seed=None` gives a fresh location on each run. Use `seed=42` to
+revisit the crop used in the reproducible experiments.
 
 The file is streamed in chunks. Every chunk's X/Y values are shifted by the same
 ROI center for numerical stability, while Z is left unchanged. Points are kept
@@ -145,7 +167,7 @@ Chunk size controls records read at once, not the crop's spatial dimensions.
 
 ### 3.2 Gaussian height-map rendering
 
-**Function:** `render_height_map(points, crop_size=CROP_SIZE, radius=DISK_RADIUS)`
+**Function:** `render_height_map(points, crop_size=LIDAR_CROP_SIZE, radius=GAUSS_DISK_RADIUS)`
 
 The renderer specializes the authors' reference ray-surface and
 alpha-compositing math to fixed, horizontal, isotropic disks under an exactly
@@ -223,7 +245,9 @@ height = sum(candidate_z * weights) / pixel_coverage
 ```
 
 Otherwise the pixel stays NaN. Dividing by coverage prevents a downward bias in
-elevation. For example, `Z=[20,10]` and `alpha=[0.8,0.5]` give weights
+elevation.
+
+For example, `Z=[20,10]` and `alpha=[0.8,0.5]` give weights
 `[0.8,0.1]`, coverage 0.9, and elevation 18.8889 m. This is neither a simple
 average nor a maximum.
 
@@ -256,19 +280,25 @@ not terrain metrics or obstacles.
 
 ```python
 filter_landing_zone_centers(
-    height_map, centers, max_roughness, radius=30, max_slope=2.0
+    height_map, centers, max_roughness, max_residual, radius, max_slope
 )
 ```
 
-The function expects centers from the sampler with the same radius. It returns
-three aligned arrays:
+All parameters must be supplied explicitly. The function expects centers from
+the sampler with the same radius. It returns
+four aligned arrays:
 
 ```python
-valid_centers, slopes_degrees, roughness_metres
+valid_centers, slopes_degrees, roughness_metres, max_residuals_metres
 ```
 
-Only centers passing both metric limits are retained. The metric arrays contain
-actual angles and RMS values, not normalized suitability scores.
+Only centers passing all three metric limits are retained. Their measured
+angles, RMS values, and maximum absolute residuals are returned in the same
+order as the centers, so each array entry describes the same circle.
+
+The center array has shape `(N, 2)`, and each metric array has shape `(N,)`.
+These shapes also apply when no centers pass. The metrics are physical
+measurements, not normalized suitability scores.
 
 #### Selecting the circle
 
@@ -315,14 +345,21 @@ $$
 \sum_{i=1}^{N}[z_i - (ax_i + by_i + c)]^2
 $$
 
-The design matrix has rows $[x_i,y_i,1]$. The column of ones lets the fit solve
-for intercept $c$ alongside the two rise/run coefficients, $a$ and $b$.
-`np.linalg.lstsq(data_points, z, rcond=None)` fits the plane.
+The design matrix has rows $[x_i,y_i,1]$. The third column contains ones so that
+the fit can solve for the intercept $c$, as well as the rise/run coefficients
+$a$ and $b$. In code, it is constructed as:
+
+```python
+data_points = np.column_stack((x, y, np.ones(len(z))))
+```
+
+`np.linalg.lstsq(data_points, z, rcond=None)` then fits the plane. Multiplying a
+row `[x_i, y_i, 1]` by the coefficients `[a, b, c]` gives $ax_i + by_i + c$,
+which is the predicted elevation at that sample.
 
 X/Y are absolute column/row indices at 1 m spacing, not center-relative
 coordinates. Consequently, $c$ is the plane height at the coordinate origin,
-not at the candidate center. Tilt direction is irrelevant here; swapping X/Y
-only swaps $a$ and $b$, leaving slope magnitude unchanged.
+not at the candidate center.
 
 #### Slope check
 
@@ -337,11 +374,13 @@ $$
 $$
 
 `filter_by_slope(coefficients, max_slope)` returns `(passes, slope_degrees)`.
-A center passes when its angle is at most `max_slope`; main uses the assignment's
-2-degree limit.
+A center passes when its angle is at most `max_slope`. The entry point uses the
+assignment's 2-degree limit. This formula accounts for tilt in any direction:
+swapping X/Y only swaps $a$ and $b$, leaving the slope magnitude unchanged.
 
-Each plane is fitted once. If slope passes, the same fit is used for roughness.
-Both checks use `<=` with no numerical tolerance.
+Each plane is fitted once. If slope passes, the same fit is used for roughness
+and then maximum absolute residual. A failure skips the remaining checks for
+that circle. All three checks use `<=` with no numerical tolerance.
 
 ### 3.5 Checking RMS roughness
 
@@ -366,7 +405,6 @@ larger deviations more weight.
 `(passes, RMS_metres)`. It accepts a center when $R \leq R_{\max}$.
 A lower limit requires a more planar surface; a higher limit permits more
 unevenness. The current limit is 0.10 m, chosen after the experiment in Section 5.
-Circles with invalid heights are excluded from screening.
 
 #### Using NumPy's returned residual sum
 
@@ -386,9 +424,58 @@ count is not positive; an empty result must not become zero roughness.
 
 Reference: [NumPy lstsq](https://numpy.org/doc/1.26/reference/generated/numpy.linalg.lstsq.html).
 
-### 3.6 Decisions still open
+### 3.6 Maximum absolute residual
 
-- Obstacle detection has no chosen algorithm yet.
+Reuse each circle's existing least-squares plane. For every sample, calculate
+the signed vertical residual:
+
+$$
+r_i = z_i - (ax_i + by_i + c)
+$$
+
+A positive residual is a protrusion above the plane; a negative residual is a
+depression below it. Take the largest absolute residual:
+
+$$
+M = \max_{i=1,\ldots,N}|r_i|
+$$
+
+The check passes when:
+
+$$
+M \leq M_{\max}
+$$
+
+Both $M$ and its threshold $M_{\max}$ are measured in metres. The threshold must
+be finite and nonnegative. Set `MAX_RESIDUAL_METRES` in `global_params.py` to change the
+current exploratory limit of 0.30 m.
+
+A lower threshold rejects smaller protrusions and depressions, while a higher
+threshold tolerates larger ones. Taking the absolute value applies the same
+limit above and below the plane.
+
+Unlike RMS, this maximum cannot dilute an individual large deviation by
+averaging over other samples. Slope measures overall tilt, RMS measures
+aggregate departure from the plane, and this check bounds each sample's
+departure. It does not measure height above independently identified ground.
+
+After slope and RMS pass, the implementation calculates each sample's residual:
+
+```python
+point_residuals = z - data_points @ coefficients
+```
+
+The matrix multiplication predicts one elevation per sample using the existing
+plane. Subtracting those predictions from `z` gives the signed vertical errors.
+There is no second plane fit.
+
+`filter_by_max_residual(point_residuals, max_residual)` returns
+`(passes, maximum_absolute_metres)`. This helper needs the individual errors,
+because NumPy's returned SSE alone cannot tell us the largest absolute error.
+
+### 3.7 Decisions still open
+
+- The exploratory maximum-absolute-residual threshold still needs empirical evaluation.
 - Absolute elevation criteria and overall suitability scoring are not designed.
 - Neighboring-residual differences were mentioned as a possible extension if
   RMS proves insufficient, but are not chosen or implemented.
@@ -402,14 +489,26 @@ Preserve these caveats in the final report.
 
 ### Screening is not landing-safety certification
 
-Retained centers pass slope and roughness limits only. Obstacles, clearance,
-aircraft footprint, and other criteria remain. Neither a height map nor high
-Gaussian opacity establishes landing safety.
+Retained centers pass slope, roughness, and maximum-absolute-residual limits
+only. Full obstacle clearance, aircraft footprint, and other criteria remain.
+Neither a height map nor high Gaussian opacity establishes landing safety.
 
 The assignment specifies 0-2 degrees of slope. Raising this to 10-15 degrees
 changes the criterion; it is not simply noise tolerance. Aircraft-safe limits
 have not been established, and there is no measured count of fully qualified
 landing zones in the real terrain.
+
+### Project-wide scope: terrain material and disallowed locations
+
+Terrain material, load-bearing capacity, and location permissions/restrictions
+are limitations of the entire project, not just the obstacle algorithm.
+A flat rooftop or another disallowed site could pass every geometric check.
+Height-map geometry alone cannot establish that a surface is suitable or
+permitted for landing.
+
+These assessments are outside the current project's scope and should be
+explored in future projects, potentially using surface/semantic classification,
+additional sensor data, and land-use or exclusion maps.
 
 ### Sampling and incomplete coverage
 
@@ -431,10 +530,9 @@ Gaussian interpolation and compositing add no measurements. They can spread,
 attenuate, or obscure sampled obstacle detail. Small or narrow hazards may be
 missed on the 1 m grid, and a smooth-looking map is not proof of obstacle
 clearance. Upper surfaces may be vegetation, roofs, or obstacles rather than
-ground. No classification filtering or ground extraction exists, and geometric
-flatness does not establish material or load-bearing ability.
+ground. No classification filtering or ground extraction exists.
 
-`DISK_RADIUS=0.5` came from the starter, not dataset calibration or the authors.
+`GAUSS_DISK_RADIUS=0.5` came from the starter, not dataset calibration or the authors.
 It is a standard deviation, not a hard disk radius: strength relative to peak
 is approximately 61% at 0.5 m and 14% at 1 m; contributions stop at 1.5 m.
 Fixed horizontal disks differ from trained 2DGS's optimized scales,
@@ -455,15 +553,27 @@ A maximum-neighbor slope check was discussed but not chosen: at 1 m spacing,
 2 degrees allows only about 3.5 cm of height change and mixes tilt, noise,
 bumps, and obstacles. Plane fitting separates tilt from deviations.
 
-RMS is an aggregate, not a bound on each sample. An isolated obstacle can be
-diluted among thousands of samples, so separate obstacle checks matter.
-It measures departure from a plane, not specifically fine-scale texture:
-a broad, gently curved mound can score rough, while rearranging the same
+RMS measures departure from a plane, not specifically fine-scale texture.
+A broad, gently curved mound can score rough even without a sharp obstacle.
+It also does not describe where the deviations occur: rearranging the same
 residual values spatially leaves RMS unchanged.
 
 Squared residuals emphasize outliers. Measurement noise and reconstruction
 artifacts also affect roughness. Thresholds need evaluation on actual candidate
 regions; exploratory values are not safety recommendations.
+
+### Limitations of the maximum-absolute-residual check
+
+The same limit is applied to protrusions and depressions, although their
+physical effects on an aircraft can differ. There are also several reasons
+that passing or failing this check may not reflect a real obstacle:
+
+- One noisy sample or reconstruction artifact can reject an entire circle.
+- The reference plane can be biased by large or widespread obstacles.
+- The maximum does not describe the shape, spatial extent, or arrangement of
+  deviations. Broad curvature can also exceed the threshold.
+- Only hazards preserved in the sampled height map can be detected. The
+  reconstruction and resolution limitations above still apply.
 
 ### Numerical precision, output, and runtime
 
@@ -476,7 +586,7 @@ regions; exploratory values are not safety recommendations.
   accuracy. Synthetic or sampled timings are not full-pipeline guarantees.
 - Output is a PNG plus an in-memory elevation array, not a saved numerical
   grid, GeoTIFF/georeferenced output, or coverage array. Plot extent uses the
-  default `CROP_SIZE`, not arbitrary input-array dimensions.
+  default `LIDAR_CROP_SIZE`, not arbitrary input-array dimensions.
 - LAZ loading scans the full file without a spatial index. Chunk records need
   not be spatially contiguous. Smaller chunks reduce temporary memory, not
   retained crop size, and do not necessarily improve speed.
@@ -499,8 +609,8 @@ while explicit geometric constraints remain in place.
 
 These are not requests for immediate implementation:
 
-- Evaluate the RMS design across more real terrain and discuss obstacle and
-  elevation criteria.
+- Evaluate RMS and the exploratory 0.30 m maximum-absolute-residual threshold
+  across more real terrain, and discuss elevation criteria.
 - Refine promising regions with finer grids, Gaussian scales informed by
   sampling density, and raw-point/local-maximum checks. Possible experiments
   include 0.25 m pixels and 0.1-0.25 m Gaussian scales; these are illustrative
@@ -510,68 +620,52 @@ These are not requests for immediate implementation:
 
 The report should explain nearby Gaussian neighborhoods, two-stage XY
 selection, overlap across pixels, descending-Z compositing, coverage
-normalization, plane slope, and RMS roughness, together with the caveats above.
+normalization, plane slope, RMS roughness, and maximum absolute
+residual, together with the caveats above. Distinguish implemented methods
+from plans.
 
 ## 5. Validation and experimental evidence
 
-### Real-terrain roughness comparison: 2026-12-10
+### Full-pipeline runs: 2026-12-11
 
-The pipeline was run with `load_crop(seed=42)` for a reproducible experiment,
-without changing the program's normal random-crop default.
+The first two attempts did not produce candidates: the first random crop
+contained no LiDAR points, and none of the second crop's centers survived the
+filters. A subsequent full run with `seed=42` retained 44 of 1,936 candidates.
+All printed output was preserved, and the current PNG is from the seeded run.
 
-| Property | Measured value |
-| --- | --- |
-| ROI center | `[262533.8389892, 2148406.87806814]` |
-| Crop points | 1,530,094 |
-| Finite map pixels | 250,000 of 250,000 |
-| Sampled centers | 1,936 |
-| Centers passing missing-data and slope checks | 1,872 |
-| Slope rejections | 64 |
-| Missing-data rejections | 0 |
+### Threshold experiments and validation
 
-All three RMS limits were compared on the same fitted circles:
+Three RMS limits were compared on the same reproducible `seed=42` crop.
+The crop contained 1,530,094 points and produced a fully covered height map.
+Of its 1,936 candidate centers, 1,872 passed the slope check before RMS was
+applied.
 
-| RMS limit | Kept | Rejected by roughness alone | Total rejected |
-| --- | ---: | ---: | ---: |
-| 0.05 m | 0 | 1,872 | 1,936 |
-| 0.10 m | 245 | 1,627 | 1,691 |
-| 0.20 m | 801 | 1,071 | 1,135 |
+| RMS limit | Centers retained after slope and RMS |
+| --- | ---: |
+| 0.05 m | 0 |
+| 0.10 m | 245 |
+| 0.20 m | 801 |
 
-RMS among slope-qualified centers ranged from 0.068888 to 0.497294 m.
-The end-to-end run took 37.1 s and saved `height_map.png`.
-Experimental wrappers existed only in memory; no experiment script was added.
+After reviewing this comparison, the user chose **0.10 m for now**. Only that
+limit is used by the program; the others were experimental comparison values.
 
-These results describe one crop, not all terrain or landing safety. After
-reviewing them, the user chose **0.10 m for now**, with configurability deferred.
+A couple of maximum-residual limits were also considered for obstacle and
+depression screening. The user chose **0.30 m** as a starting point alongside
+the 0.10 m RMS limit. On the same crop, this check rejected another 201 centers,
+leaving 44 candidates. These choices remain exploratory: results from one crop
+do not establish safe limits for other terrain or for an aircraft.
 
-### Focused checks
+Temporary checks covered crop loading, rendering, sampling, and the three
+geometric filters. They exercised synthetic planes, circle boundaries, missing
+data, and invalid inputs. Renderer results agreed with a float64 reference
+within 1 mm on constructed cases, and the reported terrain metrics matched
+independent calculations.
 
-Crop and renderer checks covered bounds, reproducibility, boundary inclusion,
-invalid and empty inputs, Gaussian cutoff, depth ordering, and float64
-dense-reference agreement. Constructed renderer cases agreed within 1 mm.
-A separate random crop of 1,257,170 points also rendered successfully to
-`height_map.png`.
-
-Candidate and slope checks covered sampling bounds, integer output, flat and
-sloped synthetic terrain, circular boundaries, invalid heights, empty results,
-and aligned center/angle outputs. Gradients included positive, negative, and
-combined X/Y directions. Direct-coordinate fits showed roundoff up to about
-6.6e-10 degrees at exactly 2 degrees.
-
-Roughness checks on 2026-12-10 covered:
-
-- Known RMS values of 0.03, 0.075, 0.15, and 0.25 m.
-- Rejection by slope and missing data, and alignment of retained metrics.
-- Empty results, invalid thresholds, and helper equality boundaries.
-- One plane fit per finite circle.
-- Agreement between the three-limit comparison and separate threshold runs.
-- Mocked main-function reporting.
-- Agreement of SSE-based RMS with independently calculated RMS.
-- Explicit errors for empty or invalid SSE output.
-
-Initial slope integration checks used mocked pipeline inputs rather than
-rerendering LAZ data. The later real-terrain run above exercised the combined
-slope and RMS pipeline.
+The obstacle implementation passed nine focused tests. In particular, isolated
+protrusions and depressions could pass RMS but fail the maximum check. The
+tests also confirmed inclusive threshold comparisons, aligned output arrays,
+one plane fit per finite circle, and correct entry-point wiring. No persistent
+test suite was added.
 
 ### Sampled performance measurements
 
@@ -601,6 +695,9 @@ These sampled measurements are not full-pipeline performance guarantees.
 - Keep this handoff focused on current state, methodology, rationale,
   limitations, and report-relevant evidence rather than routine development
   history.
+- Favor natural paragraphs and step-by-step explanations in this handoff.
+  Remove repetition when it adds nothing, but do not pack explanations into
+  dense sentences or replace readable prose with shorthand to reduce length.
 - Do not implement deferred improvements without a new request.
 
 These are project-local preferences, not rules for unrelated repositories.

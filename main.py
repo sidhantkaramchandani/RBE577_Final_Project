@@ -3,19 +3,24 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 
-from laz_to_2dgs_heightmap import CROP_SIZE, load_crop, render_height_map
+from global_params import (
+    LIDAR_CROP_SIZE,
+    LZ_RADIUS_METRES,
+    MAX_RESIDUAL_METRES,
+    MAX_ROUGHNESS_METRES,
+    MAX_SLOPE_DEGREES,
+)
+from laz_to_2dgs_heightmap import load_crop, render_height_map
 from landing_zone_search import filter_landing_zone_centers, sample_candidate_centers
 
 LAZ_PATH = Path(__file__).with_name("Hawaii_points.laz")
-MAX_SLOPE_DEGREES = 2.0
-MAX_ROUGHNESS_METRES = 0.10
 
 
 def plot_height_map(height_map):
     plt.figure(figsize=(8, 8))
     plt.imshow(
         height_map, cmap="terrain",
-        extent=(-CROP_SIZE / 2, CROP_SIZE / 2, -CROP_SIZE / 2, CROP_SIZE / 2),
+        extent=(-LIDAR_CROP_SIZE / 2, LIDAR_CROP_SIZE / 2, -LIDAR_CROP_SIZE / 2, LIDAR_CROP_SIZE / 2),
     )
     plt.colorbar(label="Elevation (m)")
     plt.title("2DGS Orthographic Height Map")
@@ -29,7 +34,7 @@ def plot_height_map(height_map):
 
 
 def main():
-    print(f"Loading a random {CROP_SIZE:g} m square ROI from {LAZ_PATH.name}...")
+    print(f"Loading a random {LIDAR_CROP_SIZE:g} m square ROI from {LAZ_PATH.name}...")
     points, center = load_crop(LAZ_PATH)
     print(f"ROI center: {center}; points after crop: {len(points):,}")
 
@@ -40,17 +45,19 @@ def main():
     plot_height_map(height_map)
 
     print("Sampling candidate landing zone centers...")
-    centers = sample_candidate_centers(height_map)
+    centers = sample_candidate_centers(height_map, radius=LZ_RADIUS_METRES)
 
-    print("Filtering landing zone centers based on slope and roughness...")
-    landing_zones, slopes_degrees, roughness_metres = filter_landing_zone_centers(
+    print("Filtering landing zone centers based on slope, roughness, and maximum residual...")
+    landing_zones, slopes_degrees, roughness_metres, max_residuals_metres = filter_landing_zone_centers(
         height_map, centers, max_roughness=MAX_ROUGHNESS_METRES,
-        max_slope=MAX_SLOPE_DEGREES,
+        max_residual=MAX_RESIDUAL_METRES,
+        radius=LZ_RADIUS_METRES, max_slope=MAX_SLOPE_DEGREES,
     )
 
     print(
         f"Kept {len(landing_zones)} of {len(centers)} candidate centers; "
-        f"rejected {len(centers) - len(landing_zones)} for missing data, slope, or roughness."
+        f"rejected {len(centers) - len(landing_zones)} "
+        "for missing data, slope, roughness, or maximum residual."
     )
 
 

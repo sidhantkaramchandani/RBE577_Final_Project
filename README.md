@@ -1,8 +1,3 @@
-# LAZ to 2DGS height map
-
-Randomly crops a 500 m x 500 m Hawaii LiDAR region and renders a 500 x 500
-elevation grid using pixel-by-pixel PyTorch Gaussian splatting on CPU.
-
 ## Setup and run
 
 Use Python 3.12.1. Place `Hawaii_points.laz` in this directory; the dataset
@@ -18,39 +13,38 @@ Output: `height_map.png`. The numerical height array is returned by
 
 ## Settings
 
+Edit `global_params.py` to change the shared pipeline settings.
 `main.py` handles running and plotting; `laz_to_2dgs_heightmap.py` contains
-`load_crop`, `render_height_map`, and these settings:
+`load_crop` and `render_height_map`.
 
-- `CROP_SIZE = 500.0`: ROI size in metres; pixels are always 1 m x 1 m.
-- `DISK_RADIUS = 0.5`: Gaussian standard deviation in metres.
-- `MAX_SLOPE_DEGREES = 2.0` in `main.py`: maximum candidate plane slope.
-- `MAX_ROUGHNESS_METRES = 0.10` in `main.py`: current RMS roughness limit.
+- `LIDAR_CROP_SIZE = 500.0`: ROI size in metres; pixels are always 1 m x 1 m.
+- `GAUSS_DISK_RADIUS = 0.5`: Gaussian standard deviation in metres.
+- `LZ_RADIUS_METRES = 30`: landing-zone radius, shared by
+  candidate sampling and filtering. Must be a positive integer in metres.
+- `MAX_SLOPE_DEGREES = 2.0`: maximum candidate plane slope.
+- `MAX_ROUGHNESS_METRES = 0.10`: current RMS roughness limit.
+- `MAX_RESIDUAL_METRES = 0.30`: exploratory obstacle/depression limit.
 - In `main.py`, use `load_crop(LAZ_PATH, seed=42)` for a repeatable random ROI.
+
+# LAZ to 2DGS height map
+
+The input Hawaii LiDAR point cloud covers an area much larger than the crop
+region of interest (ROI). The pipeline selects a random 500 m x 500 m crop from
+that cloud and renders it as a 500 x 500 elevation grid using pixel-by-pixel
+PyTorch Gaussian splatting on CPU.
 
 ## Candidate landing-zone centers
 
-`landing_zone_search.py` provides `sample_candidate_centers(height_map,
-radius=30, spacing=10)`. It returns an `(N, 2)` array of `(row, column)`
-pixel indices on a regular 10 m grid where a 30 m radius (60 m diameter)
-circle fits within the map. The default 500 x 500 map yields 1,936 candidates.
-It assumes 1 m pixels and checks boundaries only, not missing data or landing
-suitability. No fitting pixel centers produces an empty `(0, 2)` array.
-Radius must be a positive integer (not a float); spacing must be a positive
-whole number of metres.
+With the current settings, the pipeline samples 30 m radius (60 m diameter)
+circles. Circle centers are sampled every 10m from the ROI (height map). 
+Each circle must fit within the height map and pass slope, RMS roughness, 
+and maximum-residual checks. Circles with missing elevations are rejected.
 
-`filter_landing_zone_centers(height_map, centers, max_roughness, radius=30,
-max_slope=2.0)`
-fits `z = a*x + b*y + c` to the pixel centers inside each circle using NumPy
-least squares. Each center uses a vectorized distance mask over the full map.
-It returns `(valid_centers, slopes_degrees, roughness_metres)`: aligned arrays
-containing only centers passing both limits and their measured metrics.
-`filter_by_slope` checks `degrees(arctan(hypot(a, b)))`.
-`filter_by_roughness` checks `sqrt(SSE / N)`, in metres, using the sum of squared
-residuals (SSE) returned by the same least-squares fit and the sample count N.
-Circles containing any nonfinite elevation are rejected.
-The pipeline fits once per circle and prints kept/total rejection counts.
-The RMS threshold is not a validated safety limit. Slope and RMS
-measure tilt and departure from a plane, not obstacle clearance or landing safety.
+`landing_zone_search.py` returns the retained `(row, column)` centers and their
+measured metrics. `main.py` prints how many candidates were kept and rejected.
+
+These are exploratory geometric checks, not a guarantee of landing safety.
+See the final report for implementation details, limitations, and experimental evidence.
 
 ## Method
 

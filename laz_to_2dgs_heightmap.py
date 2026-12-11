@@ -2,11 +2,10 @@ import laspy
 import numpy as np
 import torch
 
-CROP_SIZE = 500.0
-DISK_RADIUS = 0.5  # Gaussian standard deviation in metres.
+from global_params import GAUSS_DISK_RADIUS, LIDAR_CROP_SIZE
 
 
-def load_crop(path, crop_size=CROP_SIZE, chunk_size=1_000_000, seed=None):
+def load_crop(path, crop_size=LIDAR_CROP_SIZE, chunk_size=1_000_000, seed=None):
     if crop_size <= 0 or chunk_size <= 0:
         raise ValueError("Crop size and chunk size must be positive.")
     crops = []
@@ -42,13 +41,16 @@ def load_crop(path, crop_size=CROP_SIZE, chunk_size=1_000_000, seed=None):
 
 
 @torch.no_grad()
-def render_height_map(points, crop_size=CROP_SIZE, radius=DISK_RADIUS):
+def render_height_map(points, crop_size=LIDAR_CROP_SIZE, radius=GAUSS_DISK_RADIUS):
     """Render horizontal Gaussian disks using simplified 2DGS alpha compositing.
 
     Points contain ROI-relative X/Y and real-world Z elevation.
     Radius is the Gaussian standard deviation in metres, not a hard boundary.
     Each pixel covers one square metre; a 500 m crop gives a 500 x 500 grid.
     Rendering runs one pixel at a time on CPU.
+
+    The function turns off PyTorch's automatic gradient computation for efficiency,
+    because we are not doing any gradient-based optimization or NN training.
     """
     points = torch.as_tensor(points, dtype=torch.float32, device="cpu")
 
