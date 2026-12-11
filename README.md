@@ -24,7 +24,7 @@ Edit `global_params.py` to change the shared pipeline settings.
 - `MAX_SLOPE_DEGREES = 2.0`: maximum candidate plane slope.
 - `MAX_ROUGHNESS_METRES = 0.10`: current RMS roughness limit.
 - `MAX_RESIDUAL_METRES = 0.30`: exploratory obstacle/depression limit.
-- In `main.py`, use `load_crop(LAZ_PATH, seed=42)` for a repeatable random ROI.
+- `main.py` currently uses `load_crop(LAZ_PATH, seed=42)` for a repeatable ROI.
 
 # LAZ to 2DGS height map
 
@@ -42,6 +42,8 @@ and maximum-residual checks. Circles with missing elevations are rejected.
 
 `landing_zone_search.py` returns the retained `(row, column)` centers and their
 measured metrics. `main.py` prints how many candidates were kept and rejected.
+For each retained circle, it also reports the original LiDAR point count inside
+the circle and its average density in points/m^2.
 
 These are exploratory geometric checks, not a guarantee of landing safety.
 See the final report for implementation details, limitations, and experimental evidence.
