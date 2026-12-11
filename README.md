@@ -1,3 +1,20 @@
+# LiDAR height mapping and landing-zone screening
+
+The project has two parts:
+
+1. **Generate an elevation map.** Select a 500 m x 500 m region of interest
+   (ROI) from a much larger Hawaii LiDAR point cloud. Render the crop as a
+   500 x 500 height map using simplified 2D Gaussian splatting on CPU.
+2. **Screen potential landing zones.** Test 30 m radius (60 m diameter) circles,
+   with candidate centers spaced 10 m apart along each axis. Reject circles
+   that extend beyond the map, contain missing elevations, or fail the slope,
+   RMS roughness, or maximum-residual limits. For each retained circle, report
+   the original LiDAR point count and average density.
+
+These are exploratory geometric checks, not a guarantee of landing safety.
+See the final report for implementation details, limitations, and experimental
+evidence.
+
 ## Setup and run
 
 Use Python 3.12.1. Place `Hawaii_points.laz` in this directory; the dataset
@@ -8,8 +25,10 @@ python -m pip install -r requirements.txt
 python main.py
 ```
 
-Output: `height_map.png`. The numerical height array is returned by
-`render_height_map`, but is not saved to disk. Uncovered pixels are NaN.
+The pipeline saves `height_map.png` and prints how many candidate centers were
+kept and rejected, followed by each retained center's LiDAR point count and
+density in points/m^2. The numerical height map, retained centers, and geometric
+metrics remain in memory; they are not saved to disk. Uncovered pixels are NaN.
 
 ## Settings
 
@@ -25,28 +44,6 @@ Edit `global_params.py` to change the shared pipeline settings.
 - `MAX_ROUGHNESS_METRES = 0.10`: current RMS roughness limit.
 - `MAX_RESIDUAL_METRES = 0.30`: exploratory obstacle/depression limit.
 - `main.py` currently uses `load_crop(LAZ_PATH, seed=42)` for a repeatable ROI.
-
-# LAZ to 2DGS height map
-
-The input Hawaii LiDAR point cloud covers an area much larger than the crop
-region of interest (ROI). The pipeline selects a random 500 m x 500 m crop from
-that cloud and renders it as a 500 x 500 elevation grid using pixel-by-pixel
-PyTorch Gaussian splatting on CPU.
-
-## Candidate landing-zone centers
-
-With the current settings, the pipeline samples 30 m radius (60 m diameter)
-circles. Circle centers are sampled every 10m from the ROI (height map). 
-Each circle must fit within the height map and pass slope, RMS roughness, 
-and maximum-residual checks. Circles with missing elevations are rejected.
-
-`landing_zone_search.py` returns the retained `(row, column)` centers and their
-measured metrics. `main.py` prints how many candidates were kept and rejected.
-For each retained circle, it also reports the original LiDAR point count inside
-the circle and its average density in points/m^2.
-
-These are exploratory geometric checks, not a guarantee of landing safety.
-See the final report for implementation details, limitations, and experimental evidence.
 
 ## Method
 
