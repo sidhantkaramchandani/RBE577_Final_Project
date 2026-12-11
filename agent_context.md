@@ -96,6 +96,11 @@ Edit `global_params.py` to change the shared settings:
 - `MAX_ROUGHNESS_METRES = 0.10`.
 - `MAX_RESIDUAL_METRES = 0.30`.
 
+The landing-zone radius and screening limits are checked inline when
+`global_params.py` is imported. Height-map and center-array checks remain in the
+filter. Custom radius or threshold arguments passed directly to the filter are
+the caller's responsibility; only the configured globals receive these checks.
+
 Both processing modules import the settings they use from this file. Crop size
 and Gaussian radius are captured in the loader and renderer's function defaults
 when the module is imported. Restart the program after editing settings, or
@@ -104,9 +109,9 @@ pass explicit arguments when calling these functions with different values.
 `LAZ_PATH` remains in `main.py`. It locates `Hawaii_points.laz` beside the entry
 point, independently of the shell's working directory.
 
-The pipeline starts by loading a random crop and printing its center and point
-count. It renders the elevation map and saves the plot before screening any
-landing zones.
+The pipeline currently loads the reproducible `seed=42` crop and prints its
+center and point count. It renders the elevation map and saves the plot before
+screening any landing zones.
 
 Next, it samples candidate centers and calls `filter_landing_zone_centers`,
 passing `LZ_RADIUS_METRES` to both functions so their circles use the same
@@ -155,8 +160,9 @@ upper = header XY maxima - crop_size / 2
 
 If the crop cannot fit within those bounds, the loader raises an error.
 Otherwise, `np.random.default_rng(seed).uniform(lower, upper)` chooses a center.
-The default `seed=None` gives a fresh location on each run. Use `seed=42` to
-revisit the crop used in the reproducible experiments.
+The loader's default `seed=None` gives a fresh location on each call.
+For now, `main.py` explicitly passes `seed=42` to revisit the crop used in the
+reproducible experiments.
 
 The file is streamed in chunks. Every chunk's X/Y values are shifted by the same
 ROI center for numerical stability, while Z is left unchanged. Points are kept
@@ -168,7 +174,7 @@ Chunk size controls records read at once, not the crop's spatial dimensions.
 
 ### 3.2 Gaussian height-map rendering
 
-**Function:** `render_height_map(points, crop_size=LIDAR_CROP_SIZE, radius=GAUSS_DISK_RADIUS)`
+**Function:** `render_height_map(cropped_lidar_points, crop_size=LIDAR_CROP_SIZE, radius=GAUSS_DISK_RADIUS)`
 
 The renderer specializes the authors' reference ray-surface and
 alpha-compositing math to fixed, horizontal, isotropic disks under an exactly
@@ -262,7 +268,7 @@ without subtracting a reference elevation.
 
 ### 3.3 Sampling candidate centers
 
-**Function:** `sample_candidate_centers(height_map, radius=30, spacing=10)`
+**Function:** `sample_candidate_centers(height_map, radius, spacing=10)`
 
 The sampler assumes 1 m pixels and places centers on a regular 10 m grid.
 Circles must fit within the map; touching its boundary is allowed.
@@ -476,8 +482,9 @@ because NumPy's returned SSE alone cannot tell us the largest absolute error.
 
 ### 3.7 LiDAR support for retained circles
 
-After geometric filtering, `measure_lidar_support(points, centers, crop_size,
-radius)` counts the original LiDAR samples inside each retained circle. It
+After geometric filtering, `measure_lidar_support(cropped_lidar_points,
+landing_zone_centers, crop_size, radius)` counts the original LiDAR samples
+inside each retained circle. It
 returns two aligned arrays: integer point counts and densities in points/m^2.
 This is a measurement of support, not another filter.
 
@@ -496,11 +503,33 @@ counted when their squared XY distance from this center is at most `radius**2`,
 including the boundary. Average density is the count divided by the circle's
 physical area, `pi * radius**2`.
 
+For a 500 m crop, the left edge is at X = -250 m and the top edge is at
+Y = +250 m. A center at row 240, column 400 is therefore at
+`x = -250 + 400 + 0.5 = 150.5 m` and
+`y = 250 - 240 - 0.5 = 9.5 m`. These are two ways of describing the same
+location: image indices versus metres relative to the crop center.
+
+The renderer uses this same direction of conversion. It starts with pixel
+indices and places those pixels in physical XY coordinates before evaluating
+nearby LiDAR points. It does not use this formula to convert LiDAR coordinates
+into image indices. The inverse X conversion would be
+`col = x - 0.5 + crop_size / 2`, but that is not the direction needed here.
+Pixel centers span -249.5 to +249.5 m; the original cropped LiDAR coordinates
+can extend to the crop edges at -250 and +250 m.
+
 All stored returns count, including multiple returns at the same XY position.
 Points outside the circle do not count even if their Gaussians contribute to
 its rendered pixels. Density is not Gaussian opacity, a count of independent
 laser pulses, or a ground-only measurement. A high average also does not
 guarantee that points are distributed evenly throughout the circle.
+
+Complete height-map coverage does not imply equal LiDAR density. The map has
+regular 1 m pixels, but the original measurements are irregularly distributed.
+Two equal-area circles can therefore have valid elevations throughout and
+still contain different numbers of LiDAR returns.
+
+This helper assumes valid cropped points and retained centers from the
+pipeline; it does not perform its own input validation.
 
 ### 3.8 Decisions still open
 

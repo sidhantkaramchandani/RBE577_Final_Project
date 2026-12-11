@@ -39,16 +39,16 @@ def plot_height_map(height_map):
 
 def main():
     print(f"Loading a random {LIDAR_CROP_SIZE:g} m square ROI from {LAZ_PATH.name}...")
-    points, center = load_crop(LAZ_PATH)
-    print(f"ROI center: {center}; points after crop: {len(points):,}")
+    cropped_lidar_points, cropped_center = load_crop(LAZ_PATH, seed=42)
+    print(f"ROI center: {cropped_center}; points after crop: {len(cropped_lidar_points):,}")
 
     print("Rendering height map...")
-    height_map = render_height_map(points)
+    height_map = render_height_map(cropped_lidar_points)
     if not np.isfinite(height_map).any():
         raise RuntimeError("Rendering produced no sufficiently covered pixels.")
     plot_height_map(height_map)
 
-    print("Sampling candidate landing zone centers...")
+    print("Sampling circular candidate landing zone centers...")
     centers = sample_candidate_centers(height_map, radius=LZ_RADIUS_METRES)
 
     print("Filtering landing zone centers based on slope, roughness, and maximum residual...")
@@ -65,7 +65,7 @@ def main():
     )
 
     lidar_counts, lidar_densities = measure_lidar_support(
-        points, landing_zones, crop_size=LIDAR_CROP_SIZE, radius=LZ_RADIUS_METRES,
+        cropped_lidar_points, landing_zones, crop_size=LIDAR_CROP_SIZE, radius=LZ_RADIUS_METRES,
     )
     for (row, col), count, density in zip(landing_zones, lidar_counts, lidar_densities):
         print(

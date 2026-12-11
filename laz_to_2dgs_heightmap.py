@@ -41,7 +41,7 @@ def load_crop(path, crop_size=LIDAR_CROP_SIZE, chunk_size=1_000_000, seed=None):
 
 
 @torch.no_grad()
-def render_height_map(points, crop_size=LIDAR_CROP_SIZE, radius=GAUSS_DISK_RADIUS):
+def render_height_map(cropped_lidar_points, crop_size=LIDAR_CROP_SIZE, radius=GAUSS_DISK_RADIUS):
     """Render horizontal Gaussian disks using simplified 2DGS alpha compositing.
 
     Points contain ROI-relative X/Y and real-world Z elevation.
@@ -52,20 +52,20 @@ def render_height_map(points, crop_size=LIDAR_CROP_SIZE, radius=GAUSS_DISK_RADIU
     The function turns off PyTorch's automatic gradient computation for efficiency,
     because we are not doing any gradient-based optimization or NN training.
     """
-    points = torch.as_tensor(points, dtype=torch.float32, device="cpu")
+    cropped_lidar_points = torch.as_tensor(cropped_lidar_points, dtype=torch.float32, device="cpu")
 
     # Check inputs for validity
     if not np.isfinite(crop_size) or crop_size <= 0 or crop_size != int(crop_size):
         raise ValueError("Crop size must be a positive whole number of metres.")
     if not np.isfinite(radius) or radius <= 0:
         raise ValueError("Gaussian radius must be positive and finite.")
-    if points.ndim != 2 or points.shape[1] != 3 or len(points) == 0:
+    if cropped_lidar_points.ndim != 2 or cropped_lidar_points.shape[1] != 3 or len(cropped_lidar_points) == 0:
         raise ValueError("Points must be a nonempty (N, 3) array.")
-    if not torch.isfinite(points).all().item():
+    if not torch.isfinite(cropped_lidar_points).all().item():
         raise ValueError("Point coordinates must be finite.")
 
     # From above, higher surfaces are closer and must obscure lower surfaces.
-    points = points[torch.argsort(points[:, 2], descending=True)]
+    cropped_lidar_points = cropped_lidar_points[torch.argsort(cropped_lidar_points[:, 2], descending=True)]
 
     grid_size = int(crop_size)
     
@@ -80,7 +80,7 @@ def render_height_map(points, crop_size=LIDAR_CROP_SIZE, radius=GAUSS_DISK_RADIU
 
     for row, y in enumerate(ys):
         # Select nearby surfels once per row; no pixels are rendered together.
-        row_points = points[(points[:, 1] - y).abs() <= cutoff]
+        row_points = cropped_lidar_points[(cropped_lidar_points[:, 1] - y).abs() <= cutoff]
         if len(row_points) == 0:
             continue
         for col, x in enumerate(xs):

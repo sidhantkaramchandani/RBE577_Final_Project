@@ -1,7 +1,7 @@
 import numpy as np
 
 
-def sample_candidate_centers(height_map, radius=30, spacing=10):
+def sample_candidate_centers(height_map, radius, spacing=10):
     """Return an (N, 2) integer array of sampled (row, column) centers.
 
     Assumes 1 m pixels, as produced by render_height_map. Radius and grid
@@ -12,8 +12,6 @@ def sample_candidate_centers(height_map, radius=30, spacing=10):
     """
     if height_map.ndim != 2 or height_map.size == 0:
         raise ValueError("Height map must be a nonempty 2D array.")
-    if not isinstance(radius, (int, np.integer)) or radius <= 0:
-        raise ValueError("Circle radius must be a positive integer in metres.")
     if not np.isfinite(spacing) or spacing <= 0 or spacing != int(spacing):
         raise ValueError("Sampling spacing must be a positive whole number of metres.")
 
@@ -63,14 +61,6 @@ def filter_landing_zone_centers(
     """
     if height_map.ndim != 2 or height_map.size == 0:
         raise ValueError("Height map must be a nonempty 2D array.")
-    if not isinstance(radius, (int, np.integer)) or radius <= 0:
-        raise ValueError("Circle radius must be a positive integer in metres.")
-    if not np.isfinite(max_slope) or not 0 <= max_slope < 90:
-        raise ValueError("Maximum slope must be finite and between 0 and 90 degrees (exclusive of 90).")
-    if not np.isfinite(max_roughness) or max_roughness < 0:
-        raise ValueError("Maximum RMS roughness must be finite and nonnegative.")
-    if not np.isfinite(max_residual) or max_residual < 0:
-        raise ValueError("Maximum absolute residual must be finite and nonnegative.")
     if centers.ndim != 2 or centers.shape[1] != 2:
         raise ValueError("Centers must be an (N, 2) array of (row, column) indices.")
 
@@ -128,7 +118,7 @@ def filter_landing_zone_centers(
     )
 
 
-def measure_lidar_support(points, centers, crop_size, radius):
+def measure_lidar_support(cropped_lidar_points, landing_zone_centers, crop_size, radius):
     """Return aligned point counts and densities (points/m^2) for circle centers.
 
     Points are the crop's original (N, 3) LiDAR samples with ROI-relative XY.
@@ -137,27 +127,21 @@ def measure_lidar_support(points, centers, crop_size, radius):
     Gaussian contributions from outside the circle. Density is count / (pi*r^2).
     Empty point arrays give zero support; empty centers give empty metric arrays.
     """
-    if points.ndim != 2 or points.shape[1] != 3:
-        raise ValueError("LiDAR points must be an (N, 3) array.")
-    if not np.isfinite(points).all():
-        raise ValueError("LiDAR point coordinates must be finite.")
-    if not np.isfinite(crop_size) or crop_size <= 0 or crop_size != int(crop_size):
-        raise ValueError("Crop size must be a positive whole number of metres.")
-    if not isinstance(radius, (int, np.integer)) or radius <= 0:
-        raise ValueError("Circle radius must be a positive integer in metres.")
-    if centers.ndim != 2 or centers.shape[1] != 2:
-        raise ValueError("Centers must be an (N, 2) array of (row, column) indices.")
-    if not np.isfinite(centers).all() or np.any(centers != np.floor(centers)):
-        raise ValueError("Centers must contain finite integer-valued indices.")
-    if np.any(centers < radius) or np.any(centers >= crop_size - radius):
-        raise ValueError("Circles must fit within the height map.")
-
-    counts = np.empty(len(centers), dtype=int)
-    for index, (row, col) in enumerate(centers):
-        # Match the renderer's pixel centers and north-to-south row direction.
+    counts = []
+    for (row, col) in landing_zone_centers:
+        # Remember landing zone centers are height map indicies from (0,0) at the top-left corner to (499, 499)
+        # at the bottom-right corner for a 500x500 height map. But the LiDAR coordinates in the ROI are centered at (0, 0)
+        # and go from -249.5 to +249.5 in both X and Y directions (assuming crop_size = 500).
         x = col + 0.5 - crop_size / 2
-        y = crop_size / 2 - row - 0.5
-        inside = (points[:, 0] - x)**2 + (points[:, 1] - y)**2 <= radius**2
-        counts[index] = np.count_nonzero(inside)
+        y = -(row + 0.5 - crop_size / 2)
 
-    return counts, counts / (np.pi * radius**2)
+        # To check if a point is inside a circle, compare the squared distance
+        # between the point and the circle's center to the squared radius.
+        inside = (cropped_lidar_points[:, 0] - x)**2 + (cropped_lidar_points[:, 1] - y)**2 <= radius**2
+        counts.append(np.count_nonzero(inside))  # Count the number of valid points inside the current circle.
+
+    # Density is calculated as point count in the circle divided by the area of the circle (pi * radius^2).
+    counts = np.array(counts, dtype=int)
+    densities = counts / (np.pi * radius**2)
+
+    return counts, densities

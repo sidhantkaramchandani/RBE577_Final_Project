@@ -24,7 +24,7 @@ Edit `global_params.py` to change the shared pipeline settings.
 - `MAX_SLOPE_DEGREES = 2.0`: maximum candidate plane slope.
 - `MAX_ROUGHNESS_METRES = 0.10`: current RMS roughness limit.
 - `MAX_RESIDUAL_METRES = 0.30`: exploratory obstacle/depression limit.
-- In `main.py`, use `load_crop(LAZ_PATH, seed=42)` for a repeatable random ROI.
+- `main.py` currently uses `load_crop(LAZ_PATH, seed=42)` for a repeatable ROI.
 
 # LAZ to 2DGS height map
 
