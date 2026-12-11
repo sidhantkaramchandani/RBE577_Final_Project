@@ -18,14 +18,17 @@ Output: `height_map.png`. The numerical height array is returned by
 
 ## Settings
 
+Edit `global_params.py` to change the shared pipeline settings.
 `main.py` handles running and plotting; `laz_to_2dgs_heightmap.py` contains
-`load_crop`, `render_height_map`, and these settings:
+`load_crop` and `render_height_map`.
 
-- `CROP_SIZE = 500.0`: ROI size in metres; pixels are always 1 m x 1 m.
-- `DISK_RADIUS = 0.5`: Gaussian standard deviation in metres.
-- `MAX_SLOPE_DEGREES = 2.0` in `main.py`: maximum candidate plane slope.
-- `MAX_ROUGHNESS_METRES = 0.10` in `main.py`: current RMS roughness limit.
-- `MAX_RESIDUAL_METRES = 0.30` in `main.py`: exploratory obstacle/depression limit.
+- `LIDAR_CROP_SIZE = 500.0`: ROI size in metres; pixels are always 1 m x 1 m.
+- `GAUSS_DISK_RADIUS = 0.5`: Gaussian standard deviation in metres.
+- `LZ_RADIUS_METRES = 30`: landing-zone radius, shared by
+  candidate sampling and filtering. Must be a positive integer in metres.
+- `MAX_SLOPE_DEGREES = 2.0`: maximum candidate plane slope.
+- `MAX_ROUGHNESS_METRES = 0.10`: current RMS roughness limit.
+- `MAX_RESIDUAL_METRES = 0.30`: exploratory obstacle/depression limit.
 - In `main.py`, use `load_crop(LAZ_PATH, seed=42)` for a repeatable random ROI.
 
 ## Candidate landing-zone centers
@@ -39,10 +42,12 @@ suitability. No fitting pixel centers produces an empty `(0, 2)` array.
 Radius must be a positive integer (not a float); spacing must be a positive
 whole number of metres.
 
-`filter_landing_zone_centers(height_map, centers, max_roughness, max_residual, radius=30,
-max_slope=2.0)`
+`filter_landing_zone_centers(height_map, centers, max_roughness, max_residual, radius,
+max_slope)`
 fits `z = a*x + b*y + c` to the pixel centers inside each circle using NumPy
 least squares. Each center uses a vectorized distance mask over the full map.
+All parameters are required. The pipeline explicitly passes `LZ_RADIUS_METRES`
+and the screening limits defined in `global_params.py`.
 It returns `(valid_centers, slopes_degrees, roughness_metres, max_residuals_metres)`:
 aligned arrays containing only centers passing all three limits and their
 measured metrics. Centers have shape `(N, 2)` and each metric has shape `(N,)`,

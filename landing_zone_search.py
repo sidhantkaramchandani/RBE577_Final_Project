@@ -46,7 +46,7 @@ def filter_by_max_residual(point_residuals, max_residual):
 
 
 def filter_landing_zone_centers(
-    height_map, centers, max_roughness, max_residual, radius=30, max_slope=2.0
+    height_map, centers, max_roughness, max_residual, radius, max_slope
 ):
     """Return aligned arrays of centers, slopes, RMS, and maximum absolute residuals.
 
@@ -59,6 +59,7 @@ def filter_landing_zone_centers(
     Rejects circles containing any nonfinite elevation.
     Centers must be integer-valued and their circles must fit the map.
     Radius must be a positive integer in metres.
+    All parameters must be passed explicitly.
     """
     if height_map.ndim != 2 or height_map.size == 0:
         raise ValueError("Height map must be a nonempty 2D array.")

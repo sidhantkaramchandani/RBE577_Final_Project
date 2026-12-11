@@ -36,7 +36,7 @@ individual deviations that could be diluted in the RMS average. The user chose
 0.30 m as a starting point alongside the 0.10 m RMS limit.
 
 The residual thresholds are exploratory, not validated safety limits. They can
-currently be changed by editing constants in `main.py`; a separate configuration
+currently be changed by editing constants in `global_params.py`; a separate configuration
 interface is deferred.
 
 **Still to design:** absolute elevation criteria and overall suitability scoring.
@@ -77,36 +77,40 @@ These are direct pins, not a complete transitive dependency lock.
 
 | File | Responsibility |
 | --- | --- |
-| [main.py](./main.py) | Runs the pipeline, holds screening settings, and plots the map. |
+| [global_params.py](./global_params.py) | Defines the shared crop, Gaussian, circle, and screening settings. |
+| [main.py](./main.py) | Runs the pipeline and plots the map. |
 | [laz_to_2dgs_heightmap.py](./laz_to_2dgs_heightmap.py) | Loads crops and renders elevations; has no executable entry point. |
 | [landing_zone_search.py](./landing_zone_search.py) | Samples centers, fits planes, and applies slope, roughness, and maximum-residual checks. |
 | [README.md](./README.md) | Concise setup, settings, output, filtering, and method caveats. |
 
 ### Settings and pipeline flow
 
-The processing module defines:
+Edit `global_params.py` to change the shared settings:
 
-- `CROP_SIZE = 500.0` metres.
-- `DISK_RADIUS = 0.5` metres, the Gaussian standard deviation.
+- `LIDAR_CROP_SIZE = 500.0` metres.
+- `GAUSS_DISK_RADIUS = 0.5` metres, the Gaussian standard deviation.
 
-These constants are captured in function defaults. Pass explicit arguments when
-using different crop sizes or Gaussian scales. The module imports laspy, NumPy,
-and PyTorch, but neither gsplat nor plotting dependencies.
-
-The entry point defines:
-
-- `LAZ_PATH`: `Hawaii_points.laz` beside `main.py`, independent of the shell's
-  working directory.
+- `LZ_RADIUS_METRES = 30`, shared by candidate sampling and filtering.
+  This must be a positive integer in metres.
 - `MAX_SLOPE_DEGREES = 2.0`.
 - `MAX_ROUGHNESS_METRES = 0.10`.
 - `MAX_RESIDUAL_METRES = 0.30`.
+
+Both processing modules import the settings they use from this file. Crop size
+and Gaussian radius are captured in the loader and renderer's function defaults
+when the module is imported. Restart the program after editing settings, or
+pass explicit arguments when calling these functions with different values.
+
+`LAZ_PATH` remains in `main.py`. It locates `Hawaii_points.laz` beside the entry
+point, independently of the shell's working directory.
 
 The pipeline starts by loading a random crop and printing its center and point
 count. It renders the elevation map and saves the plot before screening any
 landing zones.
 
 Next, it samples candidate centers and calls `filter_landing_zone_centers`,
-passing the three screening limits explicitly. The returned arrays are unpacked
+passing `LZ_RADIUS_METRES` to both functions so their circles use the same
+radius. All three screening limits are also passed explicitly. The returned arrays are unpacked
 as `landing_zones, slopes_degrees, roughness_metres, max_residuals_metres`.
 
 The final summary reports how many centers were kept and how many were rejected
@@ -138,7 +142,7 @@ Stored raw coordinates are `int32` with scale 0.01. Laspy's scaled x/y/z values
 are `float64` and include fractional metres. A LiDAR point is an XYZ sample,
 not a one-square-metre cell; density and multiple returns vary by location.
 
-**Function:** `load_crop(path, crop_size=CROP_SIZE, chunk_size=1_000_000, seed=None)`
+**Function:** `load_crop(path, crop_size=LIDAR_CROP_SIZE, chunk_size=1_000_000, seed=None)`
 
 The loader checks for positive crop and chunk sizes, then finds the range of
 crop centers that fits inside the point cloud's XY bounding box:
@@ -163,7 +167,7 @@ Chunk size controls records read at once, not the crop's spatial dimensions.
 
 ### 3.2 Gaussian height-map rendering
 
-**Function:** `render_height_map(points, crop_size=CROP_SIZE, radius=DISK_RADIUS)`
+**Function:** `render_height_map(points, crop_size=LIDAR_CROP_SIZE, radius=GAUSS_DISK_RADIUS)`
 
 The renderer specializes the authors' reference ray-surface and
 alpha-compositing math to fixed, horizontal, isotropic disks under an exactly
@@ -276,11 +280,12 @@ not terrain metrics or obstacles.
 
 ```python
 filter_landing_zone_centers(
-    height_map, centers, max_roughness, max_residual, radius=30, max_slope=2.0
+    height_map, centers, max_roughness, max_residual, radius, max_slope
 )
 ```
 
-The function expects centers from the sampler with the same radius. It returns
+All parameters must be supplied explicitly. The function expects centers from
+the sampler with the same radius. It returns
 four aligned arrays:
 
 ```python
@@ -442,7 +447,7 @@ M \leq M_{\max}
 $$
 
 Both $M$ and its threshold $M_{\max}$ are measured in metres. The threshold must
-be finite and nonnegative. Set `MAX_RESIDUAL_METRES` in `main.py` to change the
+be finite and nonnegative. Set `MAX_RESIDUAL_METRES` in `global_params.py` to change the
 current exploratory limit of 0.30 m.
 
 A lower threshold rejects smaller protrusions and depressions, while a higher
@@ -527,7 +532,7 @@ missed on the 1 m grid, and a smooth-looking map is not proof of obstacle
 clearance. Upper surfaces may be vegetation, roofs, or obstacles rather than
 ground. No classification filtering or ground extraction exists.
 
-`DISK_RADIUS=0.5` came from the starter, not dataset calibration or the authors.
+`GAUSS_DISK_RADIUS=0.5` came from the starter, not dataset calibration or the authors.
 It is a standard deviation, not a hard disk radius: strength relative to peak
 is approximately 61% at 0.5 m and 14% at 1 m; contributions stop at 1.5 m.
 Fixed horizontal disks differ from trained 2DGS's optimized scales,
@@ -581,7 +586,7 @@ that passing or failing this check may not reflect a real obstacle:
   accuracy. Synthetic or sampled timings are not full-pipeline guarantees.
 - Output is a PNG plus an in-memory elevation array, not a saved numerical
   grid, GeoTIFF/georeferenced output, or coverage array. Plot extent uses the
-  default `CROP_SIZE`, not arbitrary input-array dimensions.
+  default `LIDAR_CROP_SIZE`, not arbitrary input-array dimensions.
 - LAZ loading scans the full file without a spatial index. Chunk records need
   not be spatially contiguous. Smaller chunks reduce temporary memory, not
   retained crop size, and do not necessarily improve speed.
