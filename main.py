@@ -9,6 +9,7 @@ from landing_zone_search import filter_landing_zone_centers, sample_candidate_ce
 LAZ_PATH = Path(__file__).with_name("Hawaii_points.laz")
 MAX_SLOPE_DEGREES = 2.0
 MAX_ROUGHNESS_METRES = 0.10
+MAX_RESIDUAL_METRES = 0.30
 
 
 def plot_height_map(height_map):
@@ -42,15 +43,17 @@ def main():
     print("Sampling candidate landing zone centers...")
     centers = sample_candidate_centers(height_map)
 
-    print("Filtering landing zone centers based on slope and roughness...")
-    landing_zones, slopes_degrees, roughness_metres = filter_landing_zone_centers(
+    print("Filtering landing zone centers based on slope, roughness, and maximum residual...")
+    landing_zones, slopes_degrees, roughness_metres, max_residuals_metres = filter_landing_zone_centers(
         height_map, centers, max_roughness=MAX_ROUGHNESS_METRES,
+        max_residual=MAX_RESIDUAL_METRES,
         max_slope=MAX_SLOPE_DEGREES,
     )
 
     print(
         f"Kept {len(landing_zones)} of {len(centers)} candidate centers; "
-        f"rejected {len(centers) - len(landing_zones)} for missing data, slope, or roughness."
+        f"rejected {len(centers) - len(landing_zones)} "
+        "for missing data, slope, roughness, or maximum residual."
     )
 
 

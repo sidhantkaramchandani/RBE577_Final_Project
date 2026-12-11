@@ -25,6 +25,7 @@ Output: `height_map.png`. The numerical height array is returned by
 - `DISK_RADIUS = 0.5`: Gaussian standard deviation in metres.
 - `MAX_SLOPE_DEGREES = 2.0` in `main.py`: maximum candidate plane slope.
 - `MAX_ROUGHNESS_METRES = 0.10` in `main.py`: current RMS roughness limit.
+- `MAX_RESIDUAL_METRES = 0.30` in `main.py`: exploratory obstacle/depression limit.
 - In `main.py`, use `load_crop(LAZ_PATH, seed=42)` for a repeatable random ROI.
 
 ## Candidate landing-zone centers
@@ -38,19 +39,27 @@ suitability. No fitting pixel centers produces an empty `(0, 2)` array.
 Radius must be a positive integer (not a float); spacing must be a positive
 whole number of metres.
 
-`filter_landing_zone_centers(height_map, centers, max_roughness, radius=30,
+`filter_landing_zone_centers(height_map, centers, max_roughness, max_residual, radius=30,
 max_slope=2.0)`
 fits `z = a*x + b*y + c` to the pixel centers inside each circle using NumPy
 least squares. Each center uses a vectorized distance mask over the full map.
-It returns `(valid_centers, slopes_degrees, roughness_metres)`: aligned arrays
-containing only centers passing both limits and their measured metrics.
+It returns `(valid_centers, slopes_degrees, roughness_metres, max_residuals_metres)`:
+aligned arrays containing only centers passing all three limits and their
+measured metrics. Centers have shape `(N, 2)` and each metric has shape `(N,)`,
+including empty results.
 `filter_by_slope` checks `degrees(arctan(hypot(a, b)))`.
 `filter_by_roughness` checks `sqrt(SSE / N)`, in metres, using the sum of squared
 residuals (SSE) returned by the same least-squares fit and the sample count N.
+`filter_by_max_residual` checks `max(abs(z - data_points @ coefficients))`,
+in metres, against `max_residual` using `<=`. This bounds individual protrusions
+and depressions relative to the same plane, which RMS alone can dilute.
+The maximum-residual threshold must be finite and nonnegative.
 Circles containing any nonfinite elevation are rejected.
 The pipeline fits once per circle and prints kept/total rejection counts.
-The RMS threshold is not a validated safety limit. Slope and RMS
-measure tilt and departure from a plane, not obstacle clearance or landing safety.
+The RMS and maximum-residual thresholds are exploratory, not validated safety
+limits. The maximum check only detects deviations preserved in the 1 m height
+map; noise can reject circles and broad obstacles can bias the plane.
+Passing these checks does not establish obstacle clearance or landing safety.
 
 ## Method
 

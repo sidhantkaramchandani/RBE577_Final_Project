@@ -39,15 +39,23 @@ def filter_by_roughness(residuals, num_points, max_roughness):
     return roughness <= max_roughness, roughness
 
 
-def filter_landing_zone_centers(
-    height_map, centers, max_roughness, radius=30, max_slope=2.0
-):
-    """Return aligned arrays of valid centers, slopes (degrees), and RMS (metres).
+def filter_by_max_residual(point_residuals, max_residual):
+    """Return (passes, maximum_absolute_metres) from signed vertical residuals."""
+    maximum_residual = np.max(np.abs(point_residuals))
+    return maximum_residual <= max_residual, maximum_residual
 
-    Keeps only centers passing both slope and RMS roughness limits.
+
+def filter_landing_zone_centers(
+    height_map, centers, max_roughness, max_residual, radius=30, max_slope=2.0
+):
+    """Return aligned arrays of centers, slopes, RMS, and maximum absolute residuals.
+
+    Slopes are in degrees; RMS and maximum absolute residuals are in metres.
+    Keeps only centers passing slope, RMS, and maximum residual limits.
     Uses 1 m pixels and least squares to fit z = a*x + b*y + c within
     each circle. Slope is degrees(arctan(hypot(a, b))), a nonnegative
     magnitude that includes tilt in any direction, not terrain smoothness.
+    Maximum absolute residual bounds both protrusions and depressions.
     Rejects circles containing any nonfinite elevation.
     Centers must be integer-valued and their circles must fit the map.
     Radius must be a positive integer in metres.
@@ -60,6 +68,8 @@ def filter_landing_zone_centers(
         raise ValueError("Maximum slope must be finite and between 0 and 90 degrees (exclusive of 90).")
     if not np.isfinite(max_roughness) or max_roughness < 0:
         raise ValueError("Maximum RMS roughness must be finite and nonnegative.")
+    if not np.isfinite(max_residual) or max_residual < 0:
+        raise ValueError("Maximum absolute residual must be finite and nonnegative.")
     if centers.ndim != 2 or centers.shape[1] != 2:
         raise ValueError("Centers must be an (N, 2) array of (row, column) indices.")
 
@@ -69,6 +79,7 @@ def filter_landing_zone_centers(
     valid_centers = []
     valid_slopes = []
     valid_roughness = []
+    valid_max_residuals = []
 
     for row, col in centers:
         # To check if a point is inside a circle, compare the squared distance
@@ -95,13 +106,22 @@ def filter_landing_zone_centers(
         if not roughness_passes:
             continue
 
-        # If both criteria are met, add the center to the valid list, with its slope and roughness.
+        # Check if the fitted plane for the current circle center meets the maximum residual (obstacle) criterion.
+        point_residuals = z - data_points @ coefficients
+        residual_passes, maximum_residual = filter_by_max_residual(
+            point_residuals, max_residual
+        )
+        if not residual_passes:
+            continue
+
         valid_centers.append((row, col))
         valid_slopes.append(slope)
         valid_roughness.append(roughness)
+        valid_max_residuals.append(maximum_residual)
 
     return (
-        np.array(valid_centers, dtype=int),
+        np.array(valid_centers, dtype=int).reshape(-1, 2),
         np.array(valid_slopes, dtype=float),
         np.array(valid_roughness, dtype=float),
+        np.array(valid_max_residuals, dtype=float),
     )
