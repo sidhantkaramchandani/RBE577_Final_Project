@@ -42,6 +42,8 @@ and maximum-residual checks. Circles with missing elevations are rejected.
 
 `landing_zone_search.py` returns the retained `(row, column)` centers and their
 measured metrics. `main.py` prints how many candidates were kept and rejected.
+For each retained circle, it also reports the original LiDAR point count inside
+the circle and its average density in points/m^2.
 
 These are exploratory geometric checks, not a guarantee of landing safety.
 See the final report for implementation details, limitations, and experimental evidence.

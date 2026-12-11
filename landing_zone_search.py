@@ -126,3 +126,38 @@ def filter_landing_zone_centers(
         np.array(valid_roughness, dtype=float),
         np.array(valid_max_residuals, dtype=float),
     )
+
+
+def measure_lidar_support(points, centers, crop_size, radius):
+    """Return aligned point counts and densities (points/m^2) for circle centers.
+
+    Points are the crop's original (N, 3) LiDAR samples with ROI-relative XY.
+    Centers are integer (row, column) indices in the square, 1 m height map.
+    Counts include all returns inside or on the circle's XY boundary, not
+    Gaussian contributions from outside the circle. Density is count / (pi*r^2).
+    Empty point arrays give zero support; empty centers give empty metric arrays.
+    """
+    if points.ndim != 2 or points.shape[1] != 3:
+        raise ValueError("LiDAR points must be an (N, 3) array.")
+    if not np.isfinite(points).all():
+        raise ValueError("LiDAR point coordinates must be finite.")
+    if not np.isfinite(crop_size) or crop_size <= 0 or crop_size != int(crop_size):
+        raise ValueError("Crop size must be a positive whole number of metres.")
+    if not isinstance(radius, (int, np.integer)) or radius <= 0:
+        raise ValueError("Circle radius must be a positive integer in metres.")
+    if centers.ndim != 2 or centers.shape[1] != 2:
+        raise ValueError("Centers must be an (N, 2) array of (row, column) indices.")
+    if not np.isfinite(centers).all() or np.any(centers != np.floor(centers)):
+        raise ValueError("Centers must contain finite integer-valued indices.")
+    if np.any(centers < radius) or np.any(centers >= crop_size - radius):
+        raise ValueError("Circles must fit within the height map.")
+
+    counts = np.empty(len(centers), dtype=int)
+    for index, (row, col) in enumerate(centers):
+        # Match the renderer's pixel centers and north-to-south row direction.
+        x = col + 0.5 - crop_size / 2
+        y = crop_size / 2 - row - 0.5
+        inside = (points[:, 0] - x)**2 + (points[:, 1] - y)**2 <= radius**2
+        counts[index] = np.count_nonzero(inside)
+
+    return counts, counts / (np.pi * radius**2)

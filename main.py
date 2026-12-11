@@ -11,7 +11,11 @@ from global_params import (
     MAX_SLOPE_DEGREES,
 )
 from laz_to_2dgs_heightmap import load_crop, render_height_map
-from landing_zone_search import filter_landing_zone_centers, sample_candidate_centers
+from landing_zone_search import (
+    filter_landing_zone_centers,
+    measure_lidar_support,
+    sample_candidate_centers,
+)
 
 LAZ_PATH = Path(__file__).with_name("Hawaii_points.laz")
 
@@ -59,6 +63,15 @@ def main():
         f"rejected {len(centers) - len(landing_zones)} "
         "for missing data, slope, roughness, or maximum residual."
     )
+
+    lidar_counts, lidar_densities = measure_lidar_support(
+        points, landing_zones, crop_size=LIDAR_CROP_SIZE, radius=LZ_RADIUS_METRES,
+    )
+    for (row, col), count, density in zip(landing_zones, lidar_counts, lidar_densities):
+        print(
+            f"LZ center (row={row}, column={col}): {count:,} LiDAR points; "
+            f"density {density:.2f} points/m^2."
+        )
 
 
 if __name__ == "__main__":

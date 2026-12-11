@@ -80,7 +80,7 @@ These are direct pins, not a complete transitive dependency lock.
 | [global_params.py](./global_params.py) | Defines the shared crop, Gaussian, circle, and screening settings. |
 | [main.py](./main.py) | Runs the pipeline and plots the map. |
 | [laz_to_2dgs_heightmap.py](./laz_to_2dgs_heightmap.py) | Loads crops and renders elevations; has no executable entry point. |
-| [landing_zone_search.py](./landing_zone_search.py) | Samples centers, fits planes, and applies slope, roughness, and maximum-residual checks. |
+| [landing_zone_search.py](./landing_zone_search.py) | Samples and filters centers, then measures their LiDAR point support. |
 | [README.md](./README.md) | Concise setup, settings, output, filtering, and method caveats. |
 
 ### Settings and pipeline flow
@@ -114,8 +114,9 @@ radius. All three screening limits are also passed explicitly. The returned arra
 as `landing_zones, slopes_degrees, roughness_metres, max_residuals_metres`.
 
 The final summary reports how many centers were kept and how many were rejected
-for missing data or a failed geometric check. It does not print individual
-centers, their metrics, or a separate rejection count for each criterion.
+for missing data or a failed geometric check. It then prints each retained
+center's LiDAR point count and average point density. Geometric metrics and
+separate rejection counts for each criterion are not printed.
 
 `plot_height_map()` handles all plotting, saving, and cleanup. It uses a terrain
 colormap, an elevation colorbar, relative easting/northing axes, an 8 x 8 inch
@@ -473,7 +474,35 @@ There is no second plane fit.
 `(passes, maximum_absolute_metres)`. This helper needs the individual errors,
 because NumPy's returned SSE alone cannot tell us the largest absolute error.
 
-### 3.7 Decisions still open
+### 3.7 LiDAR support for retained circles
+
+After geometric filtering, `measure_lidar_support(points, centers, crop_size,
+radius)` counts the original LiDAR samples inside each retained circle. It
+returns two aligned arrays: integer point counts and densities in points/m^2.
+This is a measurement of support, not another filter.
+
+The point cloud uses XY coordinates relative to the crop center, while the
+height map uses row and column indices. The circle center is converted back
+to the renderer's pixel-center coordinates:
+
+```python
+x = col + 0.5 - crop_size / 2
+y = crop_size / 2 - row - 0.5
+```
+
+The half-pixel offset locates the center of the selected pixel. The reversed
+Y direction accounts for image rows running from north to south. Points are
+counted when their squared XY distance from this center is at most `radius**2`,
+including the boundary. Average density is the count divided by the circle's
+physical area, `pi * radius**2`.
+
+All stored returns count, including multiple returns at the same XY position.
+Points outside the circle do not count even if their Gaussians contribute to
+its rendered pixels. Density is not Gaussian opacity, a count of independent
+laser pulses, or a ground-only measurement. A high average also does not
+guarantee that points are distributed evenly throughout the circle.
+
+### 3.8 Decisions still open
 
 - The exploratory maximum-absolute-residual threshold still needs empirical evaluation.
 - Absolute elevation criteria and overall suitability scoring are not designed.
@@ -515,7 +544,8 @@ additional sensor data, and land-use or exclusion maps.
 Random crops are uniform within the cloud's XY bounding box, not among points
 or guaranteed surveyed terrain. Past renders ranged from about 19% to
 effectively full coverage. Entirely nonfinite maps fail at the map level;
-candidate screening handles incomplete circles separately.
+candidate screening rejects a circle if any elevation inside or on its
+boundary is nonfinite (NaN or infinity), before fitting a plane.
 
 A regular 10 m center grid is not exhaustive and can miss viable locations
 between sampled positions.
@@ -666,6 +696,11 @@ protrusions and depressions could pass RMS but fail the maximum check. The
 tests also confirmed inclusive threshold comparisons, aligned output arrays,
 one plane fit per finite circle, and correct entry-point wiring. No persistent
 test suite was added.
+
+LiDAR support passed eight focused checks, including coordinate conversion,
+boundary inclusion, multiple returns, and per-circle reporting. A full
+`seed=42` run still retained 44 circles. Their counts were independently
+verified and ranged from 15,367 to 26,197 points, or 5.43-9.27 points/m^2.
 
 ### Sampled performance measurements
 
