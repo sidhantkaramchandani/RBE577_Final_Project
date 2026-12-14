@@ -9,6 +9,8 @@ LZ_RADIUS_METRES = 30
 MAX_SLOPE_DEGREES = 2.0
 MAX_ROUGHNESS_METRES = 0.10
 MAX_RESIDUAL_METRES = 0.30
+MIN_ELEVATION_METRES = 0.0
+MAX_ELEVATION_METRES = 3000.0
 
 
 if not isinstance(LZ_RADIUS_METRES, (int, np.integer)) or LZ_RADIUS_METRES <= 0:
@@ -19,3 +21,5 @@ if not np.isfinite(MAX_ROUGHNESS_METRES) or MAX_ROUGHNESS_METRES < 0:
     raise ValueError("Maximum RMS roughness must be finite and nonnegative.")
 if not np.isfinite(MAX_RESIDUAL_METRES) or MAX_RESIDUAL_METRES < 0:
     raise ValueError("Maximum absolute residual must be finite and nonnegative.")
+if not np.isfinite(MIN_ELEVATION_METRES) or not np.isfinite(MAX_ELEVATION_METRES) or MIN_ELEVATION_METRES > MAX_ELEVATION_METRES:
+    raise ValueError("Elevation limits must be finite, and the minimum cannot exceed the maximum.")

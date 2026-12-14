@@ -22,6 +22,12 @@ def sample_candidate_centers(height_map, radius, spacing=10):
     return np.column_stack((row_grid.flatten(), col_grid.flatten()))
 
 
+def filter_by_elevation(elevations, min_elevation, max_elevation):
+    """Return (passes, mean_elevation_metres) for a circle's elevation samples."""
+    mean_elevation = np.mean(elevations)
+    return min_elevation <= mean_elevation <= max_elevation, mean_elevation
+
+
 def filter_by_slope(coefficients, max_slope):
     """Return (passes, slope_degrees) for a fitted plane."""
     a, b, _ = coefficients
@@ -44,12 +50,14 @@ def filter_by_max_residual(point_residuals, max_residual):
 
 
 def filter_landing_zone_centers(
-    height_map, centers, max_roughness, max_residual, radius, max_slope
+    height_map, centers, max_roughness, max_residual, radius, max_slope,
+    min_elevation, max_elevation
 ):
-    """Return aligned arrays of centers, slopes, RMS, and maximum absolute residuals.
+    """Return aligned arrays of centers, slopes, RMS, maximum absolute residuals, and mean elevations.
 
-    Slopes are in degrees; RMS and maximum absolute residuals are in metres.
-    Keeps only centers passing slope, RMS, and maximum residual limits.
+    Slopes are in degrees; RMS, maximum absolute residuals, and elevations are in metres.
+    Keeps only centers passing elevation, slope, RMS, and maximum residual limits.
+    Elevation is the mean height map elevation inside the circle.
     Uses 1 m pixels and least squares to fit z = a*x + b*y + c within
     each circle. Slope is degrees(arctan(hypot(a, b))), a nonnegative
     magnitude that includes tilt in any direction, not terrain smoothness.
@@ -71,6 +79,7 @@ def filter_landing_zone_centers(
     valid_slopes = []
     valid_roughness = []
     valid_max_residuals = []
+    valid_elevations = []
 
     for row, col in centers:
         # To check if a point is inside a circle, compare the squared distance
@@ -78,6 +87,13 @@ def filter_landing_zone_centers(
         inside = (cols - col)**2 + (rows - row)**2 <= radius**2
         height_map_for_center = height_map[inside]
         if not np.isfinite(height_map_for_center).all():
+            continue
+
+        # Check if the circle's mean elevation is within the allowed elevation range.
+        elevation_passes, elevation = filter_by_elevation(
+            height_map_for_center, min_elevation, max_elevation
+        )
+        if not elevation_passes:
             continue
 
         # Fit a plane (z = a*x + b*y + c) to the points inside the circle using least squares.
@@ -109,12 +125,14 @@ def filter_landing_zone_centers(
         valid_slopes.append(slope)
         valid_roughness.append(roughness)
         valid_max_residuals.append(maximum_residual)
+        valid_elevations.append(elevation)
 
     return (
         np.array(valid_centers, dtype=int).reshape(-1, 2),
         np.array(valid_slopes, dtype=float),
         np.array(valid_roughness, dtype=float),
         np.array(valid_max_residuals, dtype=float),
+        np.array(valid_elevations, dtype=float),
     )
 
 

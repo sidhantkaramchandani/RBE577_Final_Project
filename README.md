@@ -7,9 +7,9 @@ The project has two parts:
    500 x 500 height map using simplified 2D Gaussian splatting on CPU.
 2. **Screen potential landing zones.** Test 30 m radius (60 m diameter) circles,
    with candidate centers spaced 10 m apart along each axis. Reject circles
-   that extend beyond the map, contain missing elevations, or fail the slope,
-   RMS roughness, or maximum-residual limits. For each retained circle, report
-   the original LiDAR point count and average density.
+   that extend beyond the map, contain missing elevations, or fail the
+   elevation, slope, RMS roughness, or maximum-residual limits. For each
+   retained circle, report the original LiDAR point count and average density.
 
 These are exploratory geometric checks, not a guarantee of landing safety.
 See the final report for implementation details, limitations, and experimental
@@ -30,6 +30,11 @@ kept and rejected, followed by each retained center's LiDAR point count and
 density in points/m^2. The numerical height map, retained centers, and geometric
 metrics remain in memory; they are not saved to disk. Uncovered pixels are NaN.
 
+Run `python make_figures.py` to generate the report figures and tables for four
+regions (seeds 42, 151, 49, 117). It saves the point clouds, height maps, slope,
+roughness and obstacle maps, landing-zone overlays, per-landing-zone CSVs and
+threshold comparisons to `figures/`.
+
 ## Settings
 
 Edit `global_params.py` to change the shared pipeline settings.
@@ -43,6 +48,8 @@ Edit `global_params.py` to change the shared pipeline settings.
 - `MAX_SLOPE_DEGREES = 2.0`: maximum candidate plane slope.
 - `MAX_ROUGHNESS_METRES = 0.10`: current RMS roughness limit.
 - `MAX_RESIDUAL_METRES = 0.30`: exploratory obstacle/depression limit.
+- `MIN_ELEVATION_METRES = 0.0` and `MAX_ELEVATION_METRES = 3000.0`: allowed
+  range for a candidate circle's mean elevation.
 - `main.py` currently uses `load_crop(LAZ_PATH, seed=42)` for a repeatable ROI.
 
 ## Method

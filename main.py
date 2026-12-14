@@ -6,9 +6,11 @@ import numpy as np
 from global_params import (
     LIDAR_CROP_SIZE,
     LZ_RADIUS_METRES,
+    MAX_ELEVATION_METRES,
     MAX_RESIDUAL_METRES,
     MAX_ROUGHNESS_METRES,
     MAX_SLOPE_DEGREES,
+    MIN_ELEVATION_METRES,
 )
 from laz_to_2dgs_heightmap import load_crop, render_height_map
 from landing_zone_search import (
@@ -51,17 +53,18 @@ def main():
     print("Sampling circular candidate landing zone centers...")
     centers = sample_candidate_centers(height_map, radius=LZ_RADIUS_METRES)
 
-    print("Filtering landing zone centers based on slope, roughness, and maximum residual...")
-    landing_zones, slopes_degrees, roughness_metres, max_residuals_metres = filter_landing_zone_centers(
+    print("Filtering landing zone centers based on elevation, slope, roughness, and maximum residual...")
+    landing_zones, slopes_degrees, roughness_metres, max_residuals_metres, elevations_metres = filter_landing_zone_centers(
         height_map, centers, max_roughness=MAX_ROUGHNESS_METRES,
         max_residual=MAX_RESIDUAL_METRES,
         radius=LZ_RADIUS_METRES, max_slope=MAX_SLOPE_DEGREES,
+        min_elevation=MIN_ELEVATION_METRES, max_elevation=MAX_ELEVATION_METRES,
     )
 
     print(
         f"Kept {len(landing_zones)} of {len(centers)} candidate centers; "
         f"rejected {len(centers) - len(landing_zones)} "
-        "for missing data, slope, roughness, or maximum residual."
+        "for missing data, elevation, slope, roughness, or maximum residual."
     )
 
     lidar_counts, lidar_densities = measure_lidar_support(
