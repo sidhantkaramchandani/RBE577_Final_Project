@@ -18,7 +18,7 @@ evidence.
 ## Setup and run
 
 Use Python 3.12.1. Place `Hawaii_points.laz` in this directory; the dataset
-is not included in Git. Input coordinates must be in metres.
+is not included in Git due to size. Input coordinates must be in metres.
 
 ```sh
 python -m pip install -r requirements.txt
@@ -34,6 +34,11 @@ Run `python make_figures.py` to generate the report figures and tables for four
 regions (seeds 42, 151, 49, 117). It saves the point clouds, height maps, slope,
 roughness and obstacle maps, landing-zone overlays, per-landing-zone CSVs and
 threshold comparisons to `figures/`.
+
+Figures are saved as PNGs; no plot windows open. The first run can take a few
+minutes per region. Crops and numerical height maps are cached in
+`figures/cache/` for faster reruns. Delete that cache directory before rerunning
+if you change the input dataset, crop size, Gaussian radius, or region seeds.
 
 ## Settings
 
