@@ -25,12 +25,18 @@ python -m pip install -r requirements.txt
 python main.py
 ```
 
-The pipeline saves `height_map.png` and prints how many candidate centers were
+Running the command above is a quicker, summarized run.
+The main pipeline saves `height_map.png` and prints how many candidate centers were
 kept and rejected, followed by each retained center's LiDAR point count and
 density in points/m^2. The numerical height map, retained centers, and geometric
 metrics remain in memory; they are not saved to disk. Uncovered pixels are NaN.
 
-Run `python make_figures.py` to generate the report figures and tables for four
+```sh
+python make_figures.py
+```
+
+This second command is more useful for a comprehensive report:
+It runs the same pipeline from above, but generates the report figures and tables for four
 regions (seeds 42, 151, 49, 117). It saves the point clouds, height maps, slope,
 roughness and obstacle maps, landing-zone overlays, per-landing-zone CSVs and
 threshold comparisons to `figures/`.
