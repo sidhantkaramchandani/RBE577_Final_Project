@@ -49,8 +49,6 @@ if you change the input dataset, crop size, Gaussian radius, or region seeds.
 ## Settings
 
 Edit `global_params.py` to change the shared pipeline settings.
-`main.py` handles running and plotting; `laz_to_2dgs_heightmap.py` contains
-`load_crop` and `render_height_map`.
 
 - `LIDAR_CROP_SIZE = 500.0`: ROI size in metres; pixels are always 1 m x 1 m.
 - `GAUSS_DISK_RADIUS = 0.5`: Gaussian standard deviation in metres.
@@ -61,7 +59,7 @@ Edit `global_params.py` to change the shared pipeline settings.
 - `MAX_RESIDUAL_METRES = 0.30`: exploratory obstacle/depression limit.
 - `MIN_ELEVATION_METRES = 0.0` and `MAX_ELEVATION_METRES = 3000.0`: allowed
   range for a candidate circle's mean elevation.
-- `main.py` currently uses `load_crop(LAZ_PATH, seed=42)` for a repeatable ROI.
+- `main.py` uses `load_crop(LAZ_PATH, seed=42)` by default for a repeatable ROI.
 
 ## Method
 
